@@ -1,5 +1,13 @@
 import { _decorator, Component, Graphics, JsonAsset, Label, Node, UIOpacity, director, resources, tween, Vec3 } from 'cc';
-import { DEFAULT_AD_RULES, degradeCost, evaluateAd, itemCount } from '../generated/core/index';
+import {
+  DEFAULT_AD_RULES,
+  MAX_REMOVE_PER_RUN,
+  MAX_SHUFFLE_PER_RUN,
+  MAX_UNDO_PER_RUN,
+  degradeCost,
+  evaluateAd,
+  itemCount,
+} from '../generated/core/index';
 import type { ClickResult, GameEvent, LevelConfig, RewardPlacement, StackGame, TraySlot } from '../generated/core/index';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
@@ -127,11 +135,12 @@ export class GamePage extends Component {
 
     for (const block of blocks) {
       const pattern = this.game.patternOf(block.id);
-      if (pattern === null) {
+      const placement = this.game.placementOf(block.id);
+      if (pattern === null || !placement) {
         continue;
       }
-      const x = originX + block.col * BOARD_STEP + block.layer * 18;
-      const y = originY - block.row * BOARD_STEP + block.layer * 18 + 150;
+      const x = originX + placement.col * BOARD_STEP + placement.layer * 18;
+      const y = originY - placement.row * BOARD_STEP + placement.layer * 18 + 150;
       const node = makeNode(root, block.id, BOARD_SIZE, BOARD_SIZE, x, y);
       renderPattern(node, pattern, BOARD_SIZE);
       node.on(Node.EventType.TOUCH_END, () => this.onBlockTap(block.id), node);
@@ -276,10 +285,14 @@ export class GamePage extends Component {
     const shuffleCost = degradeCost('boost_shuffle');
     const slotsCost = degradeCost('boost_slots');
     const shuffleTickets = itemCount(ctx.saveData, 'shuffle');
+    const shuffleLimitReached = this.game.shuffleUsed >= MAX_SHUFFLE_PER_RUN;
 
     let shuffleLabel: string;
     let shuffleEnabled: boolean;
-    if (shuffleTickets > 0) {
+    if (shuffleLimitReached) {
+      shuffleLabel = `洗牌已用 ${this.game.shuffleUsed}/2`;
+      shuffleEnabled = false;
+    } else if (shuffleTickets > 0) {
       shuffleLabel = `洗牌券 ×${shuffleTickets}`;
       shuffleEnabled = true;
     } else if (canAd) {
@@ -318,9 +331,9 @@ export class GamePage extends Component {
         slotsEnabled = ctx.saveData.coins >= slotsCost;
       }
       makeButton(this.boostLayer, slotsLabel, 270, 64, 145, 0, () => void this.useBoost('boost_slots'), COLORS.primaryDark, slotsEnabled);
-      makeLabel(this.boostLayer, `本局增益剩余 ${left}/2（洗牌与 +3 槽共享，+3 本局只生效 1 次）`, 18, COLORS.muted, 0, -42, 660);
+      makeLabel(this.boostLayer, `增益剩余 ${left}/2（洗牌道具+广告合计 ${this.game.shuffleUsed}/2，+3 槽仅 1 次）`, 18, COLORS.muted, 0, -42, 680);
     } else {
-      makeLabel(this.boostLayer, '槽位上限已提升至 10 格（本局有效，不可叠加）', 20, COLORS.muted, 0, 0, 660);
+      makeLabel(this.boostLayer, `槽位上限已提升至 10 格（洗牌已用 ${this.game.shuffleUsed}/2）`, 20, COLORS.muted, 0, 0, 660);
     }
   }
 
@@ -330,64 +343,83 @@ export class GamePage extends Component {
     }
     clearChildren(this.toolLayer);
     const ctx = GameContext.instance;
-    makeButton(this.toolLayer, `撤回 ×${itemCount(ctx.saveData, 'undo')}`, 200, 56, -110, 0, () => void this.useItem('undo'), COLORS.primaryDark, itemCount(ctx.saveData, 'undo') > 0);
-    makeButton(this.toolLayer, `移出 ×${itemCount(ctx.saveData, 'remove')}`, 200, 56, 110, 0, () => void this.useItem('remove'), COLORS.primaryDark, itemCount(ctx.saveData, 'remove') > 0);
+    if (!this.game) {
+      return;
+    }
+    const undoLeft = itemCount(ctx.saveData, 'undo');
+    const removeLeft = itemCount(ctx.saveData, 'remove');
+    const undoEnabled = undoLeft > 0 && this.game.undoUsed < MAX_UNDO_PER_RUN && this.game.tray.length > 0;
+    const removeEnabled = removeLeft > 0 && this.game.removeUsed < MAX_REMOVE_PER_RUN && hasPatternPair(this.game.tray);
+    makeButton(this.toolLayer, undoLeft > 0 ? `撤回 ×${undoLeft}` : '撤回 · 数量不足', 200, 56, -110, 0, () => void this.useItem('undo'), COLORS.primaryDark, undoEnabled);
+    makeButton(this.toolLayer, removeLeft > 0 ? `移出 ×${removeLeft}` : '移出 · 数量不足', 200, 56, 110, 0, () => void this.useItem('remove'), COLORS.primaryDark, removeEnabled);
+    makeLabel(this.toolLayer, `本局上限：撤回 ${this.game.undoUsed}/3 · 移出 ${this.game.removeUsed}/1`, 16, COLORS.muted, 0, -32, 620);
   }
 
   private async useItem(item: 'undo' | 'remove'): Promise<void> {
-    if (!this.game || this.game.status !== 'playing') {
+    // 动画期间（≤0.3s）点击直接丢弃；库存不足时点击无响应
+    if (!this.game || this.game.status !== 'playing' || this.busy) {
+      return;
+    }
+    const ctx = GameContext.instance;
+    if (itemCount(ctx.saveData, item) <= 0) {
       return;
     }
     if (item === 'undo') {
-      if (this.game.tray.length === 0) {
-        this.flash('槽内没有可撤回的方块');
-        return;
-      }
       const undone = this.game.undoLastPick();
       if (!undone.ok) {
+        this.flash(undone.reason === 'limit' ? '本局撤回已用满 3 次' : '槽内没有可撤回的方块');
+        this.renderTools();
         return;
       }
-      await GameContext.instance.consumeItem('undo');
-      // 放回棋盘：重新补一个可点节点
-      if (this.level && undone.blockId) {
+      if (!(await ctx.consumeItem('undo'))) {
+        return;
+      }
+      ctx.markItemUsed();
+      if (undone.blockId) {
         this.restoreBlockNode(undone.blockId);
       }
-      this.flash('已撤回');
+      this.flash('已撤回最近入槽的 1 个');
     } else {
-      if (this.game.tray.length === 0) {
-        this.flash('槽内没有可移出的方块');
-        return;
-      }
       const removed = this.game.removeFromTray();
       if (!removed.ok) {
+        this.flash(removed.reason === 'limit' ? '本局移出已用满 1 次' : '槽内没有可移出的同图案 2 个');
+        this.renderTools();
         return;
       }
-      await GameContext.instance.consumeItem('remove');
-      this.flash('已移出 1 格');
+      if (!(await ctx.consumeItem('remove'))) {
+        return;
+      }
+      ctx.markItemUsed();
+      for (const blockId of removed.blockIds) {
+        this.restoreBlockNode(blockId);
+      }
+      this.flash(`已移出 ${removed.blockIds.length} 个到场上顶层`);
     }
-    GameContext.instance.analytics.track('item_use', { item });
+    ctx.analytics.track('item_use', { item });
     this.refreshHud();
     this.renderTray(false);
     this.renderTools();
+    this.renderBoosts();
   }
 
   private restoreBlockNode(blockId: string): void {
     if (!this.level || !this.game) {
       return;
     }
-    const block = this.level.blocks.find((item) => item.id === blockId);
+    const placement = this.game.placementOf(blockId);
     const pattern = this.game.patternOf(blockId);
-    if (!block || pattern === null) {
+    if (!placement || pattern === null) {
       return;
     }
     const existing = this.blockNodes.get(blockId);
     if (existing) {
       existing.destroy();
+      this.blockNodes.delete(blockId);
     }
     const originX = -((this.level.cols - 1) * BOARD_STEP) / 2;
     const originY = ((this.level.rows - 1) * BOARD_STEP) / 2;
-    const x = originX + block.col * BOARD_STEP + block.layer * 18;
-    const y = originY - block.row * BOARD_STEP + block.layer * 18 + 150;
+    const x = originX + placement.col * BOARD_STEP + placement.layer * 18;
+    const y = originY - placement.row * BOARD_STEP + placement.layer * 18 + 150;
     const node = makeNode(canvasRoot(), blockId, BOARD_SIZE, BOARD_SIZE, x, y);
     renderPattern(node, pattern, BOARD_SIZE);
     node.on(Node.EventType.TOUCH_END, () => this.onBlockTap(blockId), node);
@@ -396,13 +428,18 @@ export class GamePage extends Component {
 
   private async useBoost(kind: RewardPlacement): Promise<void> {
     const ctx = GameContext.instance;
-    if (!this.game || this.game.status !== 'playing') {
+    if (!this.game || this.game.status !== 'playing' || this.busy) {
+      return;
+    }
+    if (kind === 'boost_shuffle' && this.game.shuffleUsed >= MAX_SHUFFLE_PER_RUN) {
+      this.flash('洗牌本局已用满 2 次');
       return;
     }
     if (kind === 'boost_shuffle' && itemCount(ctx.saveData, 'shuffle') > 0) {
       if (!(await ctx.consumeItem('shuffle'))) {
         return;
       }
+      ctx.markItemUsed();
       ctx.analytics.track('item_use', { item: 'shuffle' });
       this.applyBoost(kind);
       this.flash('使用洗牌券');
@@ -635,4 +672,18 @@ export class GamePage extends Component {
       .call(() => label.node.destroy())
       .start();
   }
+}
+
+/** 槽内是否存在同图案 ≥2 个（移出可用条件） */
+function hasPatternPair(tray: readonly TraySlot[]): boolean {
+  const counts = new Map<number, number>();
+  for (const slot of tray) {
+    counts.set(slot.pattern, (counts.get(slot.pattern) ?? 0) + 1);
+  }
+  for (const count of counts.values()) {
+    if (count >= 2) {
+      return true;
+    }
+  }
+  return false;
 }

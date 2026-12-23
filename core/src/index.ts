@@ -26,7 +26,12 @@ export { validateLevel, validateLevels } from './level/validator';
 
 export {
   BASE_SLOTS,
+  COMBO_TARGET,
+  COMBO_WINDOW_MS,
+  MAX_REMOVE_PER_RUN,
+  MAX_SHUFFLE_PER_RUN,
   MAX_SLOTS,
+  MAX_UNDO_PER_RUN,
   REVIVE_CLEAR_COUNT,
   StackGame,
 } from './game/stack-game';
@@ -36,6 +41,7 @@ export type {
   ClickResult,
   GameEvent,
   GameStatus,
+  ItemRejectReason,
   LoseReason,
   RemoveResult,
   ReviveResult,
@@ -79,8 +85,9 @@ export {
   clearCoins,
   firstClearItemCount,
   rewardItemFor,
-  starsForClear,
+  starsForRun,
 } from './meta/economy';
+export type { StarRunInput } from './meta/economy';
 
 export {
   SAVE_KEY,

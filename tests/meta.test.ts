@@ -14,6 +14,7 @@ import {
   parseSave,
   recordAdUse,
   resolveRewardedPlayback,
+  starsForRun,
 } from '../core/src/index';
 
 const TODAY = '2026-12-23';
@@ -62,6 +63,16 @@ test('未看完广告不发奖；广告不可用时按金币降级价', () => {
   assert.equal(DEGRADE_COSTS.revive, 50);
   assert.equal(DEGRADE_COSTS.boost_shuffle, 30);
   assert.equal(DEGRADE_COSTS.boost_slots, 30);
+});
+
+test('R-02 星级四态：2★ 干净通关，3★ 再加 3 连击，复活/道具封顶 1★', () => {
+  assert.equal(starsForRun({ revived: false, usedItem: false, maxCombo: 0 }), 2);
+  assert.equal(starsForRun({ revived: false, usedItem: false, maxCombo: 3 }), 3);
+  assert.equal(starsForRun({ revived: false, usedItem: false, maxCombo: 2 }), 2);
+  assert.equal(starsForRun({ revived: false, usedItem: true, maxCombo: 5 }), 1);
+  // 复活后即使打出连击也不升星
+  assert.equal(starsForRun({ revived: true, usedItem: false, maxCombo: 9 }), 1);
+  assert.equal(starsForRun({ revived: true, usedItem: true, maxCombo: 9 }), 1);
 });
 
 test('存档默认值：100 金币、道具 2/1/1、引导未完成', () => {

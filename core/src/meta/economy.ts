@@ -7,9 +7,12 @@
  * - 首通 2★ 及以上额外 1 个随机道具，爽关（每 5 关）再 +1；
  * - 金币上限 999999，道具每种上限 99。
  *
- * 注：星级判定规则未在补充说明中定义（原案 v0.9 §5 未随本文件下发），
- * 这里采用「步数不超过方块数 3★、超出 15% 内 2★、否则 1★」的临时规则，
- * 待策划回填后只需要改 starsForClear。
+ * 星级按 v1.1 R-02 的四条件累加：
+ * - 复活后最高 1★（即便打出连击也不升）；
+ * - 使用过任何局内道具（撤回/洗牌/移出，含库存与购买）为 1★；
+ * - 干净通关（未用道具、未复活）为 2★；
+ * - 再达成一次 ≥3 连击为 3★；
+ * - 广告增益（洗牌/+3 槽）不计入「使用道具」，不降星。
  */
 import type { ItemInventory, ItemKind } from './save';
 
@@ -29,18 +32,26 @@ export function clearCoins(stars: number, firstClear: boolean): number {
   return CLEAR_COINS[clamp(stars, 1, 3)] ?? CLEAR_COINS[1] ?? 20;
 }
 
-/** 星级：3★ 步数 ≤ 方块数；2★ 步数 ≤ 方块数 × 1.15；否则 1★ */
-export function starsForClear(blockCount: number, moves: number): number {
-  if (blockCount <= 0) {
+export interface StarRunInput {
+  /** 本局是否使用过复活（广告或金币降级） */
+  readonly revived: boolean;
+  /** 本局是否使用过局内道具（撤回/洗牌/移出，含购买与库存；广告增益不算） */
+  readonly usedItem: boolean;
+  /** 本局达成过的最大连击 */
+  readonly maxCombo: number;
+}
+
+export const COMBO_TARGET = 3;
+
+/** R-02：A 已通关为前提，B/C/D 逐级累加 */
+export function starsForRun(input: StarRunInput): number {
+  if (input.revived) {
     return 1;
   }
-  if (moves <= blockCount) {
-    return 3;
+  if (input.usedItem) {
+    return 1;
   }
-  if (moves <= Math.ceil(blockCount * 1.15)) {
-    return 2;
-  }
-  return 1;
+  return input.maxCombo >= COMBO_TARGET ? 3 : 2;
 }
 
 /** 首通道具数量：2★ 及以上 1 个；爽关（关卡序号为 5 的倍数）再 +1 */

@@ -16,7 +16,7 @@ import {
   emptyRunAdUsage,
   parseSave,
   recordAdUse,
-  starsForClear,
+  starsForRun,
 } from '../generated/core/index';
 import type {
   Analytics,
@@ -37,9 +37,9 @@ export interface LevelResultData {
   readonly itemReward: number;
 }
 
-/** 首版最低环境：微信 8.0.0 / 基础库 2.19.0（低于阈值只禁用广告，游戏可玩） */
+/** 最低环境（见 docs/wechat-api-compat.md）：微信 8.0.0 / 基础库 2.1.0（低于阈值只禁用广告，游戏可玩） */
 const MIN_WECHAT_VERSION = '8.0.0';
-const MIN_SDK_VERSION = '2.19.0';
+const MIN_SDK_VERSION = '2.1.0';
 
 export function todayKey(): string {
   const now = new Date();
@@ -74,6 +74,8 @@ export class GameContext {
   resumeRequested = false;
   /** 本局是否已经用过复活（广告或金币降级都算） */
   runRevived = false;
+  /** 本局是否使用过局内道具（撤回/洗牌/移出；广告增益不计） */
+  runItemUsed = false;
 
   private constructor() {
     this.platform = createPlatform();
@@ -126,6 +128,7 @@ export class GameContext {
     this.runAds = emptyRunAdUsage();
     this.resumeRequested = false;
     this.runRevived = false;
+    this.runItemUsed = false;
   }
 
   /** 失败：记录结算数据，对局实例保留给复活使用 */
@@ -158,7 +161,12 @@ export class GameContext {
     const before = this.saveData.coins;
     const previous = this.saveData.levels[level.id];
     const firstClear = !previous || !previous.cleared;
-    const stars = starsForClear(level.blocks.length, moves);
+    // R-02 四条件：复活或用道具 = 1★；干净通关 2★；再有 3 连击 3★
+    const stars = starsForRun({
+      revived: this.runRevived,
+      usedItem: this.runItemUsed,
+      maxCombo: this.game ? this.game.maxCombo : 0,
+    });
     this.saveData = completeLevel(this.saveData, {
       levelId: level.id,
       levelIndex,
@@ -175,7 +183,7 @@ export class GameContext {
       won: true,
       moves,
       coinsEarned,
-      stars: Math.max(previous?.stars ?? 0, stars),
+      stars,
       itemReward: clearItemRewardCount({ stars, levelIndex, firstClear }),
     };
     return coinsEarned;
@@ -193,6 +201,11 @@ export class GameContext {
     };
     void this.persist();
     this.analytics.track('ad_result', { placement: kind, total: this.runAds.total });
+  }
+
+  /** 标记本局使用过道具（影响星级条件 B；广告增益不调用） */
+  markItemUsed(): void {
+    this.runItemUsed = true;
   }
 
   /** 金币降级消费：不足时返回 false，且不落盘 */

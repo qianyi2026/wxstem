@@ -66,7 +66,8 @@ export class ResultPage extends Component {
   private renderWin(levelIndex: number, moves: number, coinsEarned: number, stars: number, itemReward: number): void {
     const ctx = GameContext.instance;
     const panel = makeRect(this.content as Node, 'win-panel', 620, 430, 0, 190, COLORS.card, 24);
-    makeLabel(panel, '★'.repeat(Math.max(1, stars)), 44, COLORS.gold, 0, 145);
+    const filled = Math.max(1, Math.min(3, stars));
+    makeLabel(panel, `${'★'.repeat(filled)}${'☆'.repeat(3 - filled)}`, 44, COLORS.gold, 0, 145);
     makeLabel(panel, `本局步数 ${moves}`, 28, COLORS.text, 0, 75);
     const record = ctx.saveData.levels[`L${String(levelIndex).padStart(3, '0')}`];
     if (record) {

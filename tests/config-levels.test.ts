@@ -64,6 +64,25 @@ test('40 关参数与附录 A 对账：方块数 / 图案种类 / 遮挡率 / �
   }
 });
 
+test('R-01 图案分配：按组均分，前 r 种多 1 组，每种数量为 3 的倍数', async () => {
+  const levels = await loadLevels();
+  for (const { file, level } of levels) {
+    const groups = level.blocks.length / 3;
+    const base = Math.floor(groups / level.patternCount);
+    const remainder = groups - base * level.patternCount;
+    const counts = new Map<number, number>();
+    for (const block of level.blocks) {
+      counts.set(block.pattern, (counts.get(block.pattern) ?? 0) + 1);
+    }
+    assert.equal(counts.size, level.patternCount, `${file} 图案种类`);
+    for (let pattern = 1; pattern <= level.patternCount; pattern += 1) {
+      const expected = (base + (pattern <= remainder ? 1 : 0)) * 3;
+      assert.equal(counts.get(pattern), expected, `${file} 图案 ${pattern} 数量`);
+      assert.equal((counts.get(pattern) ?? 0) % 3, 0, `${file} 图案 ${pattern} 不是 3 的倍数`);
+    }
+  }
+});
+
 test('第 1 关与爽关起手保证连消', async () => {
   const levels = await loadLevels();
   for (const { file, level } of levels) {

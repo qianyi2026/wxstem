@@ -142,16 +142,110 @@ test('撤回把最近入槽的方块放回棋盘', () => {
   assert.equal(game.click('B1').accepted, true);
 });
 
-test('移出销毁最早入槽的方块且不判失败', () => {
-  const game = new StackGame(customLevel([1, 2, 2, 3, 4, 5, 6]));
+test('撤回取仍在槽内、入槽最晚的方块（跳过已消除的）', () => {
+  // A B A C A → 第三个 A 触发三消，槽内剩 B、C；此时撤回目标是 C（入槽最晚）
+  const game = new StackGame(customLevel([1, 2, 1, 3, 1, 4]));
   game.click('B0');
   game.click('B1');
   game.click('B2');
+  game.click('B3');
+  game.click('B4');
+  assert.equal(game.tray.length, 2);
+  const undone = game.undoLastPick();
+  assert.equal(undone.ok, true);
+  assert.equal(undone.blockId, 'B3');
+  assert.equal(game.tray.length, 1);
+});
+
+test('撤回单局上限 3 次，超出后不生效也不扣次数', () => {
+  const game = new StackGame(customLevel([1, 2, 3, 4, 5, 6, 1, 1]));
+  for (let i = 0; i < 4; i += 1) {
+    game.click(`B${i}`);
+  }
+  assert.equal(game.undoLastPick().ok, true);
+  assert.equal(game.undoLastPick().ok, true);
+  assert.equal(game.undoLastPick().ok, true);
+  const fourth = game.undoLastPick();
+  assert.equal(fourth.ok, false);
+  assert.equal(fourth.reason, 'limit');
+  assert.equal(game.undoUsed, 3);
+});
+
+test('移出把数量最多的 2 个搬回场上顶层，且不判失败', () => {
+  const game = new StackGame(customLevel([1, 2, 1, 2, 3, 4, 5]));
+  game.click('B0');
+  game.click('B1');
+  game.click('B2');
+  game.click('B3');
+  assert.equal(game.tray.length, 4);
+  const remainingBefore = game.remainingCount;
+
   const removed = game.removeFromTray();
   assert.equal(removed.ok, true);
-  assert.equal(removed.blockId, 'B0');
+  assert.deepEqual(removed.blockIds, ['B0', 'B2']);
   assert.equal(game.tray.length, 2);
+  assert.equal(game.remainingCount, remainingBefore + 2);
   assert.equal(game.status, 'playing');
+  // 回到场上新顶层且可点击
+  assert.equal(game.isClickable('B0'), true);
+  assert.equal(game.isClickable('B2'), true);
+  assert.equal(game.placementOf('B0')?.layer, 1);
+  assert.equal(game.placementOf('B0')?.row, game.placementOf('B2')?.row);
+});
+
+test('移出：每种图案各 1 个时不可用，单局上限 1 次', () => {
+  const singles = new StackGame(customLevel([1, 2, 3, 4, 5, 6]));
+  singles.click('B0');
+  singles.click('B1');
+  const blocked = singles.removeFromTray();
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'unavailable');
+
+  const game = new StackGame(customLevel([1, 2, 1, 2, 3, 4, 5]));
+  game.click('B0');
+  game.click('B1');
+  game.click('B2');
+  game.click('B3');
+  assert.equal(game.removeFromTray().ok, true);
+  // 再凑一组 A A
+  game.click('B0');
+  game.click('B2');
+  const second = game.removeFromTray();
+  assert.equal(second.ok, false);
+  assert.equal(second.reason, 'limit');
+});
+
+test('洗牌：道具与广告合计最多 2 次', () => {
+  const game = new StackGame(customLevel([1, 2, 1, 2, 3, 4, 5]));
+  assert.equal(game.shufflePatterns(1).ok, true);
+  assert.equal(game.shufflePatterns(2).ok, true);
+  const third = game.shufflePatterns(3);
+  assert.equal(third.ok, false);
+  assert.equal(third.reason, 'limit');
+  assert.equal(game.shuffleUsed, 2);
+});
+
+test('连击：相邻消除间隔 ≤4s 累计 3 次记为 3 连击', () => {
+  // 六组三连，按每 3 次点击消除一次
+  const patterns: number[] = [];
+  for (let group = 0; group < 4; group += 1) {
+    patterns.push(1 + group, 1 + group, 1 + group);
+  }
+  const game = new StackGame(customLevel(patterns, 4, 3));
+  game.click('B0', 0);
+  game.click('B1', 1000);
+  game.click('B2', 2000);
+  assert.equal(game.maxCombo, 1);
+  game.click('B3', 3000);
+  game.click('B4', 4000);
+  game.click('B5', 5000);
+  assert.equal(game.maxCombo, 2);
+  game.click('B6', 9000);
+  game.click('B7', 10000);
+  game.click('B8', 11000);
+  // 与上一次消除间隔 6s，链路中断，重新从 1 计数
+  assert.equal(game.combo, 1);
+  assert.equal(game.maxCombo, 2);
 });
 
 test('洗牌只改图案位置，不改变图案数量分布', () => {

@@ -17,7 +17,6 @@ import {
   firstClearItemCount,
   grantItem,
   rewardItemFor,
-  starsForClear,
 } from './economy';
 
 export const SAVE_KEY = 'save_v1';
@@ -185,7 +184,8 @@ export interface CompleteLevelParams {
 
 /**
  * 通关结算（Q-07 / Q-08）：
- * - 首通按星级发 20/30/40，首通 2★ 及以上再发道具（爽关 +1）；
+ * - 首通按本局实际星级发 20/30/40（星级由 starsForRun 计算后传入）；
+ * - 首通 2★ 及以上再发道具（爽关 +1）；
  * - 重玩固定 10 金币，不重复发首通奖励；
  * - 星级只升不降，最好步数只减不增。
  */
@@ -193,7 +193,7 @@ export function completeLevel(save: SaveDataV1, params: CompleteLevelParams): Sa
   const maxLevel = params.maxLevel ?? 40;
   const previous = save.levels[params.levelId];
   const firstClear = !previous || !previous.cleared;
-  const stars = params.starRating ?? (params.blockCount ? starsForClear(params.blockCount, params.moves) : 3);
+  const stars = params.starRating ?? 1;
   const coinsEarned = clearCoins(stars, firstClear);
 
   let items = save.items;
