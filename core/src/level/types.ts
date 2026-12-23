@@ -1,100 +1,62 @@
 /**
- * 关卡数据结构（v1）。
+ * 关卡数据结构（v2，叠宝石玩法）。
  *
- * 该文件属于 core 层：只使用标准 TypeScript，禁止 import 'cc' / 'wx'，
- * 以便在 Node 中直接单测，并被 tools/level-checker 复用。
+ * core 层约束不变：不得 import 'cc' / 'wx'，可在 Node 中直接单测。
  *
- * M1 采用「网格寻路」作为占位玩法模型：
- * - 玩家从 start 出发，每步上下左右移动一格，不可穿过 walls；
- * - 在 moveLimit 步内到达 goal 即通关；
- * - 生成器先逆向造出一条可行路径再撒墙，保证关卡有解；
- * - 求解器只依赖本文件的关卡数据做 BFS，独立正向重放验证。
+ * 玩法模型：
+ * - 棋盘由若干层组成，方块占 (layer, row, col)；
+ * - 同一格高层方块会遮住低层方块，只有该格最上层方块可点击；
+ * - 点击进入 7 格收纳槽，按图案自动归位，同图案满 3 个立即消除；
+ * - 清空棋盘即通关，槽满且无法消除即失败。
  */
+import type { BlockDef, LevelConfig } from './schema';
 
-/** 单元格索引：row * cols + col */
-export type CellIndex = number;
+export type { BlockDef, LevelConfig };
 
-/** 关卡配置。40 关占位数据见 configs/levels/level-XXX.json */
-export interface LevelConfig {
-  /** 数据结构版本，后续不兼容变更时递增 */
-  readonly schemaVersion: 1;
-  /** 关卡唯一 ID，例如 L001 */
-  readonly id: string;
-  /** 展示名称 */
-  readonly name: string;
-  /** 行数 */
-  readonly rows: number;
-  /** 列数 */
-  readonly cols: number;
-  /** 起点单元格索引 */
-  readonly start: CellIndex;
-  /** 终点单元格索引 */
-  readonly goal: CellIndex;
-  /** 墙体单元格索引列表（不可通行） */
-  readonly walls: readonly CellIndex[];
-  /** 最大允许步数 */
-  readonly moveLimit: number;
-  /** 生成种子，供复现与调试 */
-  readonly seed: number;
+/** 棋盘单元格坐标 */
+export interface CellPos {
+  readonly layer: number;
+  readonly row: number;
+  readonly col: number;
 }
 
-/** 生成器输出：在关卡配置之外附带逆向造出的参考解（不写入配置文件） */
-export interface GeneratedLevel extends LevelConfig {
-  readonly solution: readonly CellIndex[];
-}
-
-/** 求解结果 */
-export interface SolveResult {
-  readonly solved: boolean;
-  /** 最短步数；不可达时为 -1 */
-  readonly moves: number;
-  /** 最短路径（含起终点）；不可达时为空数组 */
-  readonly path: readonly CellIndex[];
-}
-
-/** 参考解重放结果 */
-export interface ReplayResult {
-  readonly valid: boolean;
-  readonly moves: number;
-  readonly errors: readonly string[];
-}
+/** 生成器输出（当前与 LevelConfig 同构，保留类型便于后续扩展参考解） */
+export type GeneratedLevel = LevelConfig;
 
 /** 关卡校验问题码 */
 export type LevelIssueCode =
   | 'INVALID_SCHEMA_VERSION'
   | 'INVALID_SIZE'
-  | 'INVALID_START'
-  | 'INVALID_GOAL'
-  | 'INVALID_WALL'
-  | 'START_ON_WALL'
-  | 'GOAL_ON_WALL'
-  | 'DUPLICATE_WALL'
-  | 'INVALID_MOVE_LIMIT'
-  | 'UNREACHABLE_GOAL'
-  | 'MOVE_LIMIT_TOO_LOW';
+  | 'NO_BLOCKS'
+  | 'TOO_MANY_BLOCKS'
+  | 'INVALID_BLOCK'
+  | 'DUPLICATE_BLOCK_ID'
+  | 'DUPLICATE_CELL'
+  | 'INVALID_PATTERN'
+  | 'PATTERN_COUNT_MISMATCH'
+  | 'COUNT_NOT_MULTIPLE_OF_THREE'
+  | 'INVALID_DURATION';
 
 export interface LevelIssue {
   readonly code: LevelIssueCode;
   readonly message: string;
 }
 
-/** 单个关卡的校验结果 */
 export interface LevelValidationResult {
   readonly id: string;
   readonly ok: boolean;
   readonly issues: readonly LevelIssue[];
   readonly metrics: {
-    readonly rows: number;
-    readonly cols: number;
-    readonly wallCount: number;
-    readonly moveLimit: number;
-    readonly manhattanDistance: number;
-    /** 求解器算出的最短步数；结构非法或不可达时为 -1 */
-    readonly shortestMoves: number;
+    readonly blockCount: number;
+    readonly patternCount: number;
+    readonly layers: number;
+    readonly occludedCount: number;
+    readonly occlusionRatio: number;
+    readonly estimatedSeconds: number;
+    readonly maxStack: number;
   };
 }
 
-/** 批量校验汇总 */
 export interface BatchValidationResult {
   readonly total: number;
   readonly passed: number;

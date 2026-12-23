@@ -1,102 +1,141 @@
 /**
- * 关卡校验器：结构检查 + 独立求解器可达性检查。
- * CLI 与单元测试共用这一份判定口径。
+ * 关卡校验器（M2 堆叠三消模型）。
+ * 只做结构与可通关性必要条件检查；实际可玩性由单测中的模拟对局覆盖。
  */
-import { manhattanDistance } from './geometry';
-import { solveLevel } from './solver';
-import type {
-  BatchValidationResult,
-  CellIndex,
-  LevelConfig,
-  LevelIssue,
-  LevelValidationResult,
-} from './types';
+import type { BatchValidationResult, LevelConfig, LevelIssue, LevelValidationResult } from './types';
 
 const MIN_SIZE = 3;
-const MAX_SIZE = 20;
-const MAX_MOVE_LIMIT = 1000;
+const MAX_SIZE = 10;
+const MAX_LAYERS = 4;
+const MAX_BLOCKS = 96;
+const MIN_PATTERNS = 4;
+const MAX_PATTERNS = 9;
 
 export function validateLevel(level: LevelConfig): LevelValidationResult {
   const issues: LevelIssue[] = [];
   const rows = level.rows;
   const cols = level.cols;
-  const sizeOk =
-    Number.isInteger(rows) &&
-    Number.isInteger(cols) &&
-    rows >= MIN_SIZE &&
-    rows <= MAX_SIZE &&
-    cols >= MIN_SIZE &&
-    cols <= MAX_SIZE;
-  const total = sizeOk ? rows * cols : 0;
+  const layers = level.layers;
 
-  if (level.schemaVersion !== 1) {
-    issues.push({
-      code: 'INVALID_SCHEMA_VERSION',
-      message: `schemaVersion 应为 1，实际为 ${String(level.schemaVersion)}`,
-    });
+  if (level.schemaVersion !== 2) {
+    issues.push({ code: 'INVALID_SCHEMA_VERSION', message: `schemaVersion 应为 2，实际为 ${String(level.schemaVersion)}` });
   }
+
+  const sizeOk =
+    isIntIn(rows, MIN_SIZE, MAX_SIZE) &&
+    isIntIn(cols, MIN_SIZE, MAX_SIZE) &&
+    isIntIn(layers, 1, MAX_LAYERS);
   if (!sizeOk) {
     issues.push({
       code: 'INVALID_SIZE',
-      message: `rows/cols 需为 ${MIN_SIZE} ~ ${MAX_SIZE} 的整数，实际为 ${String(rows)} x ${String(cols)}`,
+      message: `rows/cols 需为 ${MIN_SIZE}~${MAX_SIZE}，layers 需为 1~${MAX_LAYERS}，实际 ${String(rows)}x${String(cols)}x${String(layers)}`,
     });
   }
 
-  const startOk = sizeOk && isCell(level.start, total);
-  const goalOk = sizeOk && isCell(level.goal, total);
-  if (!startOk) {
-    issues.push({ code: 'INVALID_START', message: `起点索引非法：${String(level.start)}` });
+  const blocks = Array.isArray(level.blocks) ? level.blocks : [];
+  if (blocks.length === 0) {
+    issues.push({ code: 'NO_BLOCKS', message: '关卡没有方块' });
   }
-  if (!goalOk) {
-    issues.push({ code: 'INVALID_GOAL', message: `终点索引非法：${String(level.goal)}` });
-  }
-  if (startOk && goalOk && level.start === level.goal) {
-    issues.push({ code: 'INVALID_START', message: '起点与终点不能是同一格' });
+  if (blocks.length > MAX_BLOCKS) {
+    issues.push({ code: 'TOO_MANY_BLOCKS', message: `方块数 ${blocks.length} 超过上限 ${MAX_BLOCKS}` });
   }
 
-  const wallCheck = checkWalls(level.walls, total);
-  issues.push(...wallCheck.issues);
-
-  if (startOk && wallCheck.set.has(level.start)) {
-    issues.push({ code: 'START_ON_WALL', message: `起点 ${level.start} 不能是墙体` });
-  }
-  if (goalOk && wallCheck.set.has(level.goal)) {
-    issues.push({ code: 'GOAL_ON_WALL', message: `终点 ${level.goal} 不能是墙体` });
-  }
-
-  if (!Number.isInteger(level.moveLimit) || level.moveLimit < 1 || level.moveLimit > MAX_MOVE_LIMIT) {
+  const patternCount = level.patternCount;
+  const patternCountOk = isIntIn(patternCount, MIN_PATTERNS, MAX_PATTERNS);
+  if (!patternCountOk) {
     issues.push({
-      code: 'INVALID_MOVE_LIMIT',
-      message: `moveLimit 需为 1 ~ ${MAX_MOVE_LIMIT} 的整数，实际为 ${String(level.moveLimit)}`,
+      code: 'INVALID_PATTERN',
+      message: `patternCount 需为 ${MIN_PATTERNS}~${MAX_PATTERNS}，实际 ${String(patternCount)}`,
     });
   }
 
-  let shortestMoves = -1;
-  const structuralOk = issues.length === 0;
-  if (structuralOk) {
-    const solved = solveLevel(level);
-    shortestMoves = solved.moves;
-    if (!solved.solved) {
-      issues.push({ code: 'UNREACHABLE_GOAL', message: '求解器无法从起点到达终点（关卡无解）' });
-    } else if (solved.moves > level.moveLimit) {
+  const ids = new Set<string>();
+  const cells = new Set<string>();
+  const patternCounts = new Map<number, number>();
+  const stackByCell = new Map<string, number>();
+
+  for (const block of blocks) {
+    if (!block || typeof block.id !== 'string' || block.id.length === 0) {
+      issues.push({ code: 'INVALID_BLOCK', message: '方块缺少有效 id' });
+      continue;
+    }
+    if (ids.has(block.id)) {
+      issues.push({ code: 'DUPLICATE_BLOCK_ID', message: `方块 id 重复：${block.id}` });
+    }
+    ids.add(block.id);
+
+    const cellOk =
+      sizeOk &&
+      isIntIn(block.layer, 0, layers - 1) &&
+      isIntIn(block.row, 0, rows - 1) &&
+      isIntIn(block.col, 0, cols - 1);
+    if (!cellOk) {
       issues.push({
-        code: 'MOVE_LIMIT_TOO_LOW',
-        message: `最短需要 ${solved.moves} 步，超过 moveLimit=${level.moveLimit}`,
+        code: 'INVALID_BLOCK',
+        message: `方块 ${block.id} 坐标非法：layer=${String(block.layer)} row=${String(block.row)} col=${String(block.col)}`,
       });
+      continue;
+    }
+
+    const cellKey = `${block.layer}:${block.row}:${block.col}`;
+    if (cells.has(cellKey)) {
+      issues.push({ code: 'DUPLICATE_CELL', message: `同一格重复放置方块：${cellKey}` });
+    }
+    cells.add(cellKey);
+
+    const cell2d = `${block.row}:${block.col}`;
+    stackByCell.set(cell2d, (stackByCell.get(cell2d) ?? 0) + 1);
+
+    if (!isIntIn(block.pattern, 1, patternCount)) {
+      issues.push({
+        code: 'INVALID_PATTERN',
+        message: `方块 ${block.id} 图案 ${String(block.pattern)} 超出 1~${String(patternCount)}`,
+      });
+    } else {
+      patternCounts.set(block.pattern, (patternCounts.get(block.pattern) ?? 0) + 1);
     }
   }
+
+  if (patternCountOk) {
+    if (patternCounts.size !== patternCount) {
+      issues.push({
+        code: 'PATTERN_COUNT_MISMATCH',
+        message: `实际使用 ${patternCounts.size} 种图案，与 patternCount=${patternCount} 不一致`,
+      });
+    }
+    for (const [pattern, count] of patternCounts) {
+      if (count % 3 !== 0) {
+        issues.push({
+          code: 'COUNT_NOT_MULTIPLE_OF_THREE',
+          message: `图案 ${pattern} 数量 ${count} 不是 3 的倍数`,
+        });
+      }
+    }
+  }
+
+  if (!isIntIn(level.estimatedSeconds, 60, 120)) {
+    issues.push({
+      code: 'INVALID_DURATION',
+      message: `estimatedSeconds 需为 60~120，实际 ${String(level.estimatedSeconds)}`,
+    });
+  }
+
+  const occupiedCells = stackByCell.size;
+  const occludedCount = Math.max(0, blocks.length - occupiedCells);
+  const maxStack = [...stackByCell.values()].reduce((max, value) => Math.max(max, value), 0);
 
   return {
     id: String(level.id ?? '(unknown)'),
     ok: issues.length === 0,
     issues,
     metrics: {
-      rows: Number.isFinite(rows) ? rows : 0,
-      cols: Number.isFinite(cols) ? cols : 0,
-      wallCount: Array.isArray(level.walls) ? level.walls.length : 0,
-      moveLimit: Number.isFinite(level.moveLimit) ? level.moveLimit : 0,
-      manhattanDistance: startOk && goalOk ? manhattanDistance(level.start, level.goal, cols) : -1,
-      shortestMoves,
+      blockCount: blocks.length,
+      patternCount: patternCounts.size,
+      layers: Number.isFinite(layers) ? layers : 0,
+      occludedCount,
+      occlusionRatio: blocks.length === 0 ? 0 : Math.round((occludedCount / blocks.length) * 1000) / 1000,
+      estimatedSeconds: Number.isFinite(level.estimatedSeconds) ? level.estimatedSeconds : 0,
+      maxStack,
     },
   };
 }
@@ -104,38 +143,9 @@ export function validateLevel(level: LevelConfig): LevelValidationResult {
 export function validateLevels(levels: readonly LevelConfig[]): BatchValidationResult {
   const results = levels.map((level) => validateLevel(level));
   const passed = results.filter((result) => result.ok).length;
-  return {
-    total: results.length,
-    passed,
-    failed: results.length - passed,
-    results,
-  };
+  return { total: results.length, passed, failed: results.length - passed, results };
 }
 
-function isCell(value: unknown, total: number): value is CellIndex {
-  return Number.isInteger(value) && (value as number) >= 0 && (value as number) < total;
-}
-
-function checkWalls(
-  walls: readonly CellIndex[],
-  total: number,
-): { issues: LevelIssue[]; set: Set<CellIndex> } {
-  const issues: LevelIssue[] = [];
-  const set = new Set<CellIndex>();
-  if (!Array.isArray(walls)) {
-    issues.push({ code: 'INVALID_WALL', message: 'walls 必须是数组' });
-    return { issues, set };
-  }
-  for (const wall of walls) {
-    if (!isCell(wall, total)) {
-      issues.push({ code: 'INVALID_WALL', message: `墙体索引非法：${String(wall)}` });
-      continue;
-    }
-    if (set.has(wall)) {
-      issues.push({ code: 'DUPLICATE_WALL', message: `墙体索引重复：${wall}` });
-      continue;
-    }
-    set.add(wall);
-  }
-  return { issues, set };
+function isIntIn(value: unknown, min: number, max: number): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }

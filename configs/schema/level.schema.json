@@ -1,63 +1,37 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://wxstem.local/schema/level.schema.json",
-  "title": "wxstem 关卡配置 v1",
-  "description": "M1 占位玩法模型：网格寻路。field 索引 = row * cols + col。",
+  "$id": "https://diebaoshi.local/schema/level.schema.json",
+  "title": "叠宝石关卡配置 v2",
+  "description": "分层堆叠 + 7 格收纳槽三消。图案数量必须是 3 的倍数。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "id", "name", "rows", "cols", "start", "goal", "walls", "moveLimit", "seed"],
+  "required": ["schemaVersion", "id", "name", "rows", "cols", "layers", "patternCount", "blocks", "estimatedSeconds", "seed"],
   "properties": {
-    "schemaVersion": {
-      "const": 1
-    },
-    "id": {
-      "type": "string",
-      "pattern": "^L[0-9]{3}$",
-      "description": "关卡唯一 ID，例如 L001"
-    },
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "description": "展示名称"
-    },
-    "rows": {
-      "type": "integer",
-      "minimum": 3,
-      "maximum": 20
-    },
-    "cols": {
-      "type": "integer",
-      "minimum": 3,
-      "maximum": 20
-    },
-    "start": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "起点单元格索引，需小于 rows * cols"
-    },
-    "goal": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "终点单元格索引，需小于 rows * cols"
-    },
-    "walls": {
+    "schemaVersion": { "const": 2 },
+    "id": { "type": "string", "pattern": "^L[0-9]{3}$" },
+    "name": { "type": "string", "minLength": 1 },
+    "rows": { "type": "integer", "minimum": 3, "maximum": 10 },
+    "cols": { "type": "integer", "minimum": 3, "maximum": 10 },
+    "layers": { "type": "integer", "minimum": 1, "maximum": 4 },
+    "patternCount": { "type": "integer", "minimum": 4, "maximum": 9 },
+    "blocks": {
       "type": "array",
+      "minItems": 1,
+      "maxItems": 96,
       "items": {
-        "type": "integer",
-        "minimum": 0
-      },
-      "uniqueItems": true,
-      "description": "墙体单元格索引，不可与起点/终点重合"
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "layer", "row", "col", "pattern"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "layer": { "type": "integer", "minimum": 0 },
+          "row": { "type": "integer", "minimum": 0 },
+          "col": { "type": "integer", "minimum": 0 },
+          "pattern": { "type": "integer", "minimum": 1 }
+        }
+      }
     },
-    "moveLimit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 1000,
-      "description": "最大允许步数，必须 >= 求解器最短步数"
-    },
-    "seed": {
-      "type": "integer",
-      "description": "生成种子，保证关卡可复现"
-    }
+    "estimatedSeconds": { "type": "integer", "minimum": 60, "maximum": 120 },
+    "seed": { "type": "integer" }
   }
 }

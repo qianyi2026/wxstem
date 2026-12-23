@@ -7,6 +7,8 @@ export interface Rng {
   /** 返回 [0, maxExclusive) 的整数 */
   int(maxExclusive: number): number;
   pick<T>(items: readonly T[]): T;
+  /** 洗牌，返回新数组 */
+  shuffle<T>(items: readonly T[]): T[];
 }
 
 export function createRng(seed: number): Rng {
@@ -34,5 +36,16 @@ export function createRng(seed: number): Rng {
     return items[int(items.length)] as T;
   };
 
-  return { next, int, pick };
+  const shuffle = <T>(items: readonly T[]): T[] => {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = int(i + 1);
+      const tmp = copy[i] as T;
+      copy[i] = copy[j] as T;
+      copy[j] = tmp;
+    }
+    return copy;
+  };
+
+  return { next, int, pick, shuffle };
 }

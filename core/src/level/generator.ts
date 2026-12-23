@@ -1,139 +1,149 @@
 /**
- * 关卡生成器（逆向生成，保证有解）。
+ * 关卡生成器（分层堆叠 + 三消）。
  *
- * 思路：
- * 1. 先在空网格上随机走出一条 start -> goal 的单调路径（只朝终点方向移动）；
- * 2. 只在这条路径之外的格子随机撒墙，路径本身始终保留；
- * 3. moveLimit = 路径步数 + 少量余量。
- * 因此「解一定存在」由构造过程保证，而不是由求解器事后贴标签。
- *
- * 注意：参考解只存在于生成结果 GeneratedLevel.solution 中，
- * 写入 configs/levels 时会剥离，玩家侧看不到答案。
+ * 生成保证：
+ * - 每种图案的数量都是 3 的倍数，因此只要不爆槽，棋盘一定能清空；
+ * - 高层方块只落在低层已有方块的正上方，视觉上是真实堆叠；
+ * - 方块总数 <= 96，设计时长 = blockCount * 1.25 秒（48 ~ 96 块 => 60 ~ 120 秒）。
  */
-import { cellIndex } from './geometry';
+import type { CellPos } from './types';
 import { createRng } from './rng';
-import type { CellIndex, GeneratedLevel } from './types';
+import type { BlockDef, LevelConfig } from './schema';
 
 export interface GenerateLevelOptions {
-  /** 随机种子，同 seed 输出完全一致 */
   readonly seed: number;
   readonly id?: string;
   readonly name?: string;
   readonly rows?: number;
   readonly cols?: number;
-  /** 路径之外格子的撒墙概率，0 ~ 0.6 */
-  readonly wallDensity?: number;
-  /** moveLimit 相对参考解步数的余量，0 ~ 10 */
-  readonly moveSlack?: number;
+  readonly layers?: number;
+  /** 图案种类 4 ~ 9 */
+  readonly patternCount?: number;
+  /** 方块总数，必须是 3 的倍数且 <= 96 */
+  readonly blockCount?: number;
 }
 
-const MIN_SIZE = 3;
-const MAX_SIZE = 20;
+const MIN_PATTERNS = 4;
+const MAX_PATTERNS = 9;
+const MAX_BLOCKS = 96;
+const SECONDS_PER_BLOCK = 1.25;
 
-export function generateLevel(options: GenerateLevelOptions): GeneratedLevel {
+export function generateLevel(options: GenerateLevelOptions): LevelConfig {
   const rows = options.rows ?? 6;
-  const cols = options.cols ?? 5;
-  const wallDensity = options.wallDensity ?? 0.15;
-  const moveSlack = options.moveSlack ?? 2;
+  const cols = options.cols ?? 6;
+  const layers = options.layers ?? 2;
+  const patternCount = options.patternCount ?? 4;
+  const blockCount = options.blockCount ?? 48;
 
-  assertSize('rows', rows);
-  assertSize('cols', cols);
-  if (wallDensity < 0 || wallDensity > 0.6) {
-    throw new Error(`wallDensity 需在 0 ~ 0.6 之间，收到 ${wallDensity}`);
+  assertInt('rows', rows, 3, 10);
+  assertInt('cols', cols, 3, 10);
+  assertInt('layers', layers, 1, 4);
+  assertInt('patternCount', patternCount, MIN_PATTERNS, MAX_PATTERNS);
+  assertInt('blockCount', blockCount, 3, MAX_BLOCKS);
+  if (blockCount % 3 !== 0) {
+    throw new Error(`blockCount 必须是 3 的倍数，收到 ${blockCount}`);
   }
-  if (moveSlack < 0 || moveSlack > 10) {
-    throw new Error(`moveSlack 需在 0 ~ 10 之间，收到 ${moveSlack}`);
+  if (blockCount > rows * cols * layers) {
+    throw new Error(`blockCount=${blockCount} 超出 ${rows}x${cols}x${layers} 的容量`);
   }
 
   const rng = createRng(options.seed);
-  // 起点固定在顶行、终点固定在底行，列随机，保证两点不同
-  const start = cellIndex(cols, 0, rng.int(cols));
-  const goal = cellIndex(cols, rows - 1, rng.int(cols));
+  const positions = buildPositions(rows, cols, layers, blockCount, rng);
+  const patterns = buildPatternPool(blockCount, patternCount, rng);
 
-  const solution = carvePath(start, goal, cols, options.seed);
-  const onPath = new Set<CellIndex>(solution);
+  const blocks: BlockDef[] = positions.map((pos, index) => ({
+    id: `${options.id ?? 'L' + String(options.seed)}-B${String(index + 1).padStart(3, '0')}`,
+    layer: pos.layer,
+    row: pos.row,
+    col: pos.col,
+    pattern: patterns[index] as number,
+  }));
 
-  const walls: CellIndex[] = [];
-  for (let index = 0; index < rows * cols; index += 1) {
-    if (onPath.has(index) || index === start || index === goal) {
-      continue;
-    }
-    if (rng.next() < wallDensity) {
-      walls.push(index);
-    }
-  }
-
-  const level: GeneratedLevel = {
-    schemaVersion: 1,
+  return {
+    schemaVersion: 2,
     id: options.id ?? `L${String(options.seed).padStart(3, '0')}`,
     name: options.name ?? `种子 ${options.seed}`,
     rows,
     cols,
-    start,
-    goal,
-    walls,
-    moveLimit: solution.length - 1 + moveSlack,
+    layers,
+    patternCount,
+    blocks,
+    estimatedSeconds: Math.round(blockCount * SECONDS_PER_BLOCK),
     seed: options.seed,
-    solution,
   };
-  return level;
 }
 
 /**
- * 为第 index 关（从 1 开始）生成占位参数。
- * 前 10 关较小、墙少；随关卡推进逐步变大变密。
+ * 第 index 关（从 1 开始）占位参数：
+ * - K 从 4 逐步升到 9；
+ * - 方块数 48 -> 96（每 3 块一档），时长 60 -> 120 秒；
+ * - 方块越多需要越多层，遮挡比例随之提升。
  */
 export function placeholderOptionsFor(index: number): GenerateLevelOptions {
   if (!Number.isInteger(index) || index < 1) {
     throw new Error(`关卡序号需为 >= 1 的整数，收到 ${index}`);
   }
-  const tier = Math.floor((index - 1) / 10); // 0 ~ 3
+  const blockCount = 48 + 3 * Math.floor(((index - 1) * 16) / 39);
   return {
-    seed: 20260101 + index * 7919,
+    seed: 20260201 + index * 7919,
     id: `L${String(index).padStart(3, '0')}`,
     name: `第 ${index} 关`,
-    rows: 6 + tier,
-    cols: 5 + tier,
-    wallDensity: Math.min(0.12 + (index - 1) * 0.006, 0.3),
-    moveSlack: index <= 10 ? 3 : 2,
+    rows: 6,
+    cols: 6,
+    layers: blockCount > 72 ? 3 : 2,
+    patternCount: Math.min(MAX_PATTERNS, MIN_PATTERNS + Math.floor((index - 1) / 7)),
+    blockCount,
   };
 }
 
-/** 随机走一条从起点到终点的单调路径；每一步都靠近终点，因此不会绕圈 */
-function carvePath(start: CellIndex, goal: CellIndex, cols: number, seed: number): CellIndex[] {
-  const rng = createRng(seed ^ 0x9e3779b9);
-  const goalRow = Math.floor(goal / cols);
-  const goalCol = goal % cols;
-  const path: CellIndex[] = [start];
-  let row = Math.floor(start / cols);
-  let col = start % cols;
+function buildPositions(rows: number, cols: number, layers: number, blockCount: number, rng: ReturnType<typeof createRng>): CellPos[] {
+  const positions: CellPos[] = [];
+  let previous: CellPos[] = [];
+  let placed = 0;
 
-  while (row !== goalRow || col !== goalCol) {
-    const candidates: CellIndex[] = [];
-    if (row < goalRow) {
-      candidates.push(cellIndex(cols, row + 1, col));
-    }
-    if (col < goalCol) {
-      candidates.push(cellIndex(cols, row, col + 1));
-    }
-    // 起点在顶行、终点在底行，列方向可能向左也可能向右
-    if (col > goalCol) {
-      candidates.push(cellIndex(cols, row, col - 1));
-    }
-    if (row > goalRow) {
-      candidates.push(cellIndex(cols, row - 1, col));
-    }
-    const next = rng.pick(candidates);
-    path.push(next);
-    row = Math.floor(next / cols);
-    col = next % cols;
+  for (let layer = 0; layer < layers && placed < blockCount; layer += 1) {
+    const base: CellPos[] =
+      layer === 0
+        ? allCells(rows, cols, 0)
+        : previous;
+    const need = blockCount - placed;
+    const take = Math.min(need, base.length);
+    const chosen = rng
+      .shuffle(base)
+      .slice(0, take)
+      .map((pos) => ({ layer, row: pos.row, col: pos.col }));
+    positions.push(...chosen);
+    previous = chosen;
+    placed += take;
   }
 
-  return path;
+  if (placed < blockCount) {
+    throw new Error(`层数不足：只放下了 ${placed}/${blockCount} 个方块`);
+  }
+  return positions;
 }
 
-function assertSize(label: string, value: number): void {
-  if (!Number.isInteger(value) || value < MIN_SIZE || value > MAX_SIZE) {
-    throw new Error(`${label} 需为 ${MIN_SIZE} ~ ${MAX_SIZE} 的整数，收到 ${value}`);
+function allCells(rows: number, cols: number, layer: number): CellPos[] {
+  const cells: CellPos[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      cells.push({ layer, row, col });
+    }
+  }
+  return cells;
+}
+
+function buildPatternPool(blockCount: number, patternCount: number, rng: ReturnType<typeof createRng>): number[] {
+  const pool: number[] = [];
+  for (let triple = 0; triple < blockCount / 3; triple += 1) {
+    const pattern = (triple % patternCount) + 1;
+    pool.push(pattern, pattern, pattern);
+  }
+  return rng.shuffle(pool);
+}
+
+function assertInt(label: string, value: number, min: number, max: number): void {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${label} 需为 ${min} ~ ${max} 的整数，收到 ${value}`);
   }
 }

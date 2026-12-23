@@ -1,28 +1,22 @@
 /**
- * 关卡校验 CLI（M1 骨架，已可跑通）。
+ * 关卡校验 CLI（M2 堆叠三消模型）。
  *
- * 校验思路：
- *   1) 生成阶段：逆向造出可行路径 -> 撒墙 -> 得到「必然有解」的关卡；
- *   2) 校验阶段：独立求解器只读关卡 JSON 做 BFS 正向重放，确认最短步数 <= moveLimit；
- *   3) 参考解另用 replayPath 逐步校验，防止生成参数漂移。
+ * 校验内容：
+ * - 结构：尺寸、层数、坐标、重复格、图案范围；
+ * - 通关必要条件：每种图案数量为 3 的倍数、图案种类与 K 一致；
+ * - 产能：单关 <= 96 块，目标时长 60~120 秒；
+ * - 难度：输出遮挡比例，便于人工核对随关卡递增。
  *
  * 用法：
  *   npm run levels:check
  *   npm run levels:gen
  *   node --experimental-strip-types --import ./tools/ts/register.mjs \
  *     tools/level-checker/cli.ts check --levels configs/levels [--json]
- *   node ... tools/level-checker/cli.ts generate --out configs/levels --count 40 [--start 1]
  */
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import {
-  generateLevel,
-  placeholderOptionsFor,
-  replayPath,
-  validateLevel,
-  validateLevels,
-} from '../../core/src/index';
+import { generateLevel, placeholderOptionsFor, validateLevel, validateLevels } from '../../core/src/index';
 import type { LevelConfig } from '../../core/src/index';
 
 interface CheckOptions {
@@ -36,16 +30,12 @@ interface GenerateOptions {
   readonly start: number;
 }
 
-const USAGE = `wxstem 关卡校验工具
+const USAGE = `叠宝石关卡校验工具
 
 用法：
   cli.ts check    --levels <目录> [--json]
   cli.ts generate --out <目录> [--count 40] [--start 1]
   cli.ts help
-
-示例：
-  npm run levels:check
-  npm run levels:gen
 `;
 
 async function main(): Promise<void> {
@@ -76,9 +66,8 @@ async function runCheck(options: CheckOptions): Promise<void> {
   const levels: LevelConfig[] = [];
   const loadErrors: string[] = [];
   for (const file of files) {
-    const full = path.join(dir, file);
     try {
-      const parsed: unknown = JSON.parse(await readFile(full, 'utf8'));
+      const parsed: unknown = JSON.parse(await readFile(path.join(dir, file), 'utf8'));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         loadErrors.push(`${file}：顶层必须是对象`);
         continue;
@@ -95,14 +84,7 @@ async function runCheck(options: CheckOptions): Promise<void> {
   if (options.json) {
     console.log(
       JSON.stringify(
-        {
-          total: batch.total,
-          passed: batch.passed,
-          failed: batch.failed,
-          loadErrors,
-          duplicateIds,
-          results: batch.results,
-        },
+        { total: batch.total, passed: batch.passed, failed: batch.failed, loadErrors, duplicateIds, results: batch.results },
         null,
         2,
       ),
@@ -110,8 +92,8 @@ async function runCheck(options: CheckOptions): Promise<void> {
   } else {
     console.log(`关卡目录：${dir}`);
     for (const result of batch.results) {
-      const { metrics } = result;
-      const head = `[${result.ok ? 'PASS' : 'FAIL'}] ${result.id} ${metrics.rows}x${metrics.cols} 墙 ${metrics.wallCount} 步 ${metrics.shortestMoves}/${metrics.moveLimit}`;
+      const m = result.metrics;
+      const head = `[${result.ok ? 'PASS' : 'FAIL'}] ${result.id} ${m.blockCount}块 K=${m.patternCount} 层=${m.layers} 遮挡=${(m.occlusionRatio * 100).toFixed(0)}% 目标=${m.estimatedSeconds}s`;
       if (result.ok) {
         console.log(head);
       } else {
@@ -143,19 +125,16 @@ async function runGenerate(options: GenerateOptions): Promise<void> {
   let generated = 0;
   for (let index = options.start; index <= last; index += 1) {
     const level = generateLevel(placeholderOptionsFor(index));
-    const replay = replayPath(level, level.solution);
     const validation = validateLevel(level);
-    if (!replay.valid || !validation.ok) {
-      const details = [...replay.errors, ...validation.issues.map((issue) => `${issue.code}: ${issue.message}`)];
+    if (!validation.ok) {
+      const details = validation.issues.map((issue) => `${issue.code}: ${issue.message}`);
       throw new Error(`第 ${index} 关自检失败：\n${details.join('\n')}`);
     }
-
-    const { solution: _solution, ...config } = level;
     const file = path.join(outDir, `level-${String(index).padStart(3, '0')}.json`);
-    await writeFile(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    await writeFile(file, `${JSON.stringify(level, null, 2)}\n`, 'utf8');
     generated += 1;
     console.log(
-      `[GEN] ${level.id} ${level.rows}x${level.cols} 墙 ${level.walls.length} 参考解 ${level.solution.length - 1} 步 上限 ${level.moveLimit}`,
+      `[GEN] ${level.id} ${level.blocks.length}块 K=${level.patternCount} 层=${level.layers} 目标=${level.estimatedSeconds}s`,
     );
   }
   console.log(`已生成 ${generated} 关 -> ${outDir}`);
@@ -192,9 +171,6 @@ function parseGenerateOptions(argv: readonly string[]): GenerateOptions {
     } else {
       throw new Error(`未知参数：${arg}`);
     }
-  }
-  if (count < 1) {
-    throw new Error('--count 需 >= 1');
   }
   return { out, count, start };
 }

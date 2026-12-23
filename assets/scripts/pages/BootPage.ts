@@ -1,14 +1,24 @@
-import { _decorator, Component } from 'cc';
+import { _decorator, Component, director } from 'cc';
+import { SceneRoutes } from '../app/SceneRoutes';
+import { GameContext } from '../app/GameContext';
+import { COLORS, canvasRoot, makeBackground, makeLabel } from '../ui/UiKit';
 
 const { ccclass } = _decorator;
 
-/**
- * 启动页：平台初始化、配置预加载，完成后进入首页。
- * M1 只保留生命周期骨架；M2 接入 platform.createPlatform() 与关卡配置加载。
- */
+/** 启动页：读取存档、初始化平台适配与埋点，然后进入首页 */
 @ccclass('BootPage')
 export class BootPage extends Component {
   start(): void {
-    // TODO(M2): 初始化平台适配层、读取 assets/resources/configs/levels，再跳转 home
+    const root = canvasRoot();
+    makeBackground(root, COLORS.primary);
+    makeLabel(root, '叠宝石', 76, COLORS.white, 0, 140);
+    makeLabel(root, '分层堆叠 · 三消收集', 28, COLORS.white, 0, 50);
+    makeLabel(root, '加载中…', 24, COLORS.white, 0, -80);
+    void this.boot();
+  }
+
+  private async boot(): Promise<void> {
+    await GameContext.instance.boot();
+    director.loadScene(SceneRoutes.home);
   }
 }
