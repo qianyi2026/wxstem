@@ -32,6 +32,8 @@ export class MockPlatform implements PlatformAdapter {
   readonly storage: StorageLike;
   /** 记录分享调用，便于单测断言 */
   readonly sharedOptions: ShareOptions[] = [];
+  /** 记录震动次数，便于单测断言 */
+  vibrateCount = 0;
 
   private readonly data = new Map<string, string>();
   private readonly systemInfo: SystemInfo;
@@ -74,5 +76,9 @@ export class MockPlatform implements PlatformAdapter {
   async share(options: ShareOptions): Promise<ShareResult> {
     this.sharedOptions.push(options);
     return { ok: true };
+  }
+
+  async vibrateShort(): Promise<void> {
+    this.vibrateCount += 1;
   }
 }

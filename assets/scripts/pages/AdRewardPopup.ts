@@ -1,18 +1,86 @@
-import { _decorator, Component, director } from 'cc';
+import { _decorator, Component, Label, director } from 'cc';
+import { DEFAULT_AD_RULES, normalizeDaily } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
+import { GameContext } from '../app/GameContext';
+import { Feedback } from '../app/Feedback';
 import { COLORS, canvasRoot, makeBackground, makeButton, makeLabel, makeRect } from '../ui/UiKit';
 
 const { ccclass } = _decorator;
 
-/** 广告复活/增益弹窗占位场景：M2 的实际弹窗在局内页以浮层实现 */
+/**
+ * 广告复活 / 增益页：展示两个激励视频点位与本局、今日剩余次数，
+ * 并提供 Mock 播放入口，用于验收「看完发奖 / 无填充保底」两条链路。
+ */
 @ccclass('AdRewardPopup')
 export class AdRewardPopup extends Component {
+  private resultLabel: Label | null = null;
+  private busy = false;
+
   start(): void {
+    const ctx = GameContext.instance;
+    ctx.enterPage('ad_reward');
     const root = canvasRoot();
-    makeBackground(root, COLORS.overlay);
-    const panel = makeRect(root, 'ad-panel', 560, 360, 0, 0, COLORS.card, 24);
-    makeLabel(panel, '广告复活 / 增益', 38, COLORS.primaryDark, 0, 90);
-    makeLabel(panel, '局内以浮层形式接入', 26, COLORS.muted, 0, 20);
-    makeButton(panel, '返回首页', 300, 76, 0, -90, () => director.loadScene(SceneRoutes.home), COLORS.primaryDark);
+    makeBackground(root, COLORS.bg);
+    makeLabel(root, '广告复活 / 增益', 44, COLORS.primaryDark, 0, 520);
+    makeLabel(root, '激励视频点位与频控说明', 24, COLORS.muted, 0, 470);
+
+    const panel = makeRect(root, 'ad-panel', 620, 620, 0, 100, COLORS.card, 24);
+    const daily = normalizeDaily(ctx.saveData.ads, ctx.today);
+    const dailyLeft = Math.max(0, DEFAULT_AD_RULES.dailyLimit - daily.usedToday);
+
+    makeLabel(panel, '失败复活', 28, COLORS.primaryDark, -190, 170, 220);
+    makeLabel(panel, `清掉收纳槽 3 格 · 单局 ${DEFAULT_AD_RULES.revivePerRun} 次`, 22, COLORS.muted, 20, 170, 400);
+    makeLabel(panel, '局内增益', 28, COLORS.primaryDark, -190, 90, 220);
+    makeLabel(panel, `洗牌 / +3 槽位 · 单局 ${DEFAULT_AD_RULES.boostPerRun} 次`, 22, COLORS.muted, 20, 90, 400);
+    makeLabel(
+      panel,
+      `本局已用：复活 ${ctx.runAds.revive}/${DEFAULT_AD_RULES.revivePerRun} · 增益 ${ctx.runAds.boost}/${DEFAULT_AD_RULES.boostPerRun} · 总 ${ctx.runAds.total}/${DEFAULT_AD_RULES.totalPerRun}`,
+      20,
+      COLORS.text,
+      0,
+      20,
+      560,
+    );
+    makeLabel(panel, `今日剩余广告：${dailyLeft} / ${DEFAULT_AD_RULES.dailyLimit}`, 20, COLORS.muted, 0, -20, 560);
+    makeLabel(panel, '无填充时保底发放权益，保证玩家始终有出口', 20, COLORS.muted, 0, -60, 560);
+
+    this.resultLabel = makeLabel(panel, '尚未播放', 22, COLORS.primaryDark, 0, -100, 560);
+    makeButton(panel, '模拟播放激励视频', 400, 68, 0, -170, () => void this.playDemo());
+
+    makeButton(root, '去局内体验', 300, 76, -170, -360, () => {
+      Feedback.tap();
+      director.loadScene(SceneRoutes.game);
+    });
+    makeButton(root, '返回首页', 300, 76, 170, -360, () => {
+      Feedback.tap();
+      director.loadScene(SceneRoutes.home);
+    }, COLORS.muted);
+    makeLabel(root, '当前无真实广告位 ID，播放走 Mock 适配层', 20, COLORS.muted, 0, -470);
+  }
+
+  private async playDemo(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    const ctx = GameContext.instance;
+    ctx.analytics.track('ad_request', { placement: 'revive', from: 'ad_reward_page' });
+    try {
+      const result = await ctx.platform.showRewardedVideo('mock-reward-demo');
+      if (this.resultLabel) {
+        this.resultLabel.string = result.watched ? '完整观看，正常发奖' : '未看完，不发放（演示）';
+      }
+      ctx.analytics.track('ad_result', { placement: 'revive', filled: result.watched, from: 'ad_reward_page' });
+      if (!result.watched) {
+        ctx.analytics.track('ad_fallback', { placement: 'revive', from: 'ad_reward_page' });
+      }
+    } catch {
+      if (this.resultLabel) {
+        this.resultLabel.string = '无广告填充，已走保底出口';
+      }
+      ctx.analytics.track('ad_fallback', { placement: 'revive', from: 'ad_reward_page', error: true });
+    } finally {
+      this.busy = false;
+    }
   }
 }

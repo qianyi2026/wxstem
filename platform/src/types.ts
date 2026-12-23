@@ -57,6 +57,8 @@ export interface PlatformAdapter {
   login(): Promise<LoginResult>;
   /** 播放激励视频；广告位 ID 由运营/平台后台配置 */
   showRewardedVideo(adUnitId: string): Promise<RewardedVideoResult>;
+  /** 短震动；不支持或失败时静默降级，不打断游戏流程 */
+  vibrateShort(): Promise<void>;
   readonly storage: StorageLike;
   share(options: ShareOptions): Promise<ShareResult>;
 }

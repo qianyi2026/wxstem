@@ -1,6 +1,7 @@
 import { _decorator, Component, director } from 'cc';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
+import { Feedback } from '../app/Feedback';
 import { COLORS, canvasRoot, makeBackground, makeButton, makeLabel } from '../ui/UiKit';
 
 const { ccclass } = _decorator;
@@ -10,16 +11,20 @@ const { ccclass } = _decorator;
 export class LevelSelectPage extends Component {
   start(): void {
     const ctx = GameContext.instance;
+    ctx.enterPage('level_select');
+    ctx.analytics.track('level_select', { unlocked: ctx.saveData.unlockedLevel });
+
     const root = canvasRoot();
     makeBackground(root);
     makeLabel(root, '关卡选择', 48, COLORS.primaryDark, 0, 570);
-    makeLabel(root, `已解锁 ${ctx.saveData.unlockedLevel} / 40`, 24, COLORS.muted, 0, 520);
+    makeLabel(root, `已解锁 ${ctx.saveData.unlockedLevel} / 40`, 24, COLORS.muted, 0, 522);
+    makeLabel(root, `金币 ${ctx.saveData.coins}`, 24, COLORS.gold, 0, 486);
 
     const cols = 5;
     const cellW = 124;
-    const cellH = 108;
+    const cellH = 102;
     const startX = -((cols - 1) * cellW) / 2;
-    const startY = 410;
+    const startY = 400;
 
     for (let index = 1; index <= 40; index += 1) {
       const row = Math.floor((index - 1) / cols);
@@ -32,11 +37,12 @@ export class LevelSelectPage extends Component {
         root,
         text,
         cellW - 14,
-        cellH - 16,
+        cellH - 14,
         startX + col * cellW,
         startY - row * cellH,
         () => {
           ctx.currentLevelIndex = index;
+          Feedback.tap();
           director.loadScene(SceneRoutes.game);
         },
         COLORS.primary,
@@ -44,6 +50,9 @@ export class LevelSelectPage extends Component {
       );
     }
 
-    makeButton(root, '返回首页', 300, 76, 0, -570, () => director.loadScene(SceneRoutes.home), COLORS.primaryDark);
+    makeButton(root, '返回首页', 300, 76, 0, -570, () => {
+      Feedback.tap();
+      director.loadScene(SceneRoutes.home);
+    }, COLORS.primaryDark);
   }
 }

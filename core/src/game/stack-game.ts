@@ -128,6 +128,14 @@ export class StackGame {
     return counts;
   }
 
+  /** 取某个未取走方块当前的图案；方块不存在或已入槽时返回 null（洗牌后重绘用） */
+  patternOf(blockId: string): number | null {
+    if (!this.remaining.has(blockId)) {
+      return null;
+    }
+    return this.blocks.get(blockId)?.pattern ?? null;
+  }
+
   /** 是否可点击：方块仍存在，且是所在格最上层 */
   isClickable(blockId: string): boolean {
     if (!this.remaining.has(blockId)) {

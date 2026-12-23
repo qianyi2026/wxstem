@@ -14,6 +14,17 @@ export interface LevelRecord {
   readonly stars: number;
 }
 
+/** 商店道具库存：与商店商品一一对应，局内可替代激励视频使用 */
+export type ItemKind = 'revive' | 'shuffle' | 'slots';
+
+export interface ItemInventory {
+  readonly revive: number;
+  readonly shuffle: number;
+  readonly slots: number;
+}
+
+export const EMPTY_ITEMS: ItemInventory = { revive: 0, shuffle: 0, slots: 0 };
+
 export interface SaveDataV1 {
   readonly version: 1;
   readonly unlockedLevel: number;
@@ -21,6 +32,7 @@ export interface SaveDataV1 {
   readonly levels: Record<string, LevelRecord>;
   readonly ads: DailyAdUsage & { readonly totalUsed: number };
   readonly settings: { readonly sound: boolean; readonly vibration: boolean };
+  readonly items: ItemInventory;
 }
 
 export function createDefaultSave(today: string): SaveDataV1 {
@@ -31,7 +43,13 @@ export function createDefaultSave(today: string): SaveDataV1 {
     levels: {},
     ads: { date: today, usedToday: 0, totalUsed: 0 },
     settings: { sound: true, vibration: true },
+    items: { ...EMPTY_ITEMS },
   };
+}
+
+/** 道具变更后返回新存档（保持不可变写法，便于埋点对比前后值） */
+export function withItems(save: SaveDataV1, items: ItemInventory): SaveDataV1 {
+  return { ...save, items: { ...items } };
 }
 
 /**
@@ -73,6 +91,7 @@ export function parseSave(raw: unknown, today: string, maxLevel = 40): SaveDataV
   );
 
   const settingsRaw = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Record<string, unknown>;
+  const itemsRaw = (data.items && typeof data.items === 'object' ? data.items : {}) as Record<string, unknown>;
   return {
     version: 1,
     unlockedLevel: clamp(toNonNegativeInt(data.unlockedLevel) || 1, 1, maxLevel),
@@ -82,6 +101,11 @@ export function parseSave(raw: unknown, today: string, maxLevel = 40): SaveDataV
     settings: {
       sound: settingsRaw.sound !== false,
       vibration: settingsRaw.vibration !== false,
+    },
+    items: {
+      revive: toNonNegativeInt(itemsRaw.revive),
+      shuffle: toNonNegativeInt(itemsRaw.shuffle),
+      slots: toNonNegativeInt(itemsRaw.slots),
     },
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "wxstem",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "wxstem 微信小游戏（Cocos Creator 3.8 + TypeScript）",
@@ -15,13 +15,17 @@
     "prepare": "node tools/sync-shared.mjs",
     "sync": "node tools/sync-shared.mjs",
     "sync:check": "node tools/sync-shared.mjs --check",
+    "art:sync": "node tools/sync-art.mjs",
+    "art:check": "node tools/sync-art.mjs --check",
+    "sfx:gen": "node tools/gen-sfx.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit",
+    "typecheck:assets": "tsc -p tsconfig.assets.json --noEmit",
     "test": "node --experimental-strip-types --import ./tools/ts/register.mjs --test tests/*.test.ts",
     "levels:gen": "node --experimental-strip-types --import ./tools/ts/register.mjs tools/level-checker/cli.ts generate --out configs/levels --count 40",
     "levels:check": "node --experimental-strip-types --import ./tools/ts/register.mjs tools/level-checker/cli.ts check --levels configs/levels",
     "size:gate": "node tools/build-size-gate/check.mjs",
     "size:gate:require": "node tools/build-size-gate/check.mjs --require",
-    "verify": "npm run typecheck && npm run test && npm run levels:check && npm run size:gate && npm run sync:check"
+    "verify": "npm run sync:check && npm run typecheck && npm run typecheck:assets && npm run test && npm run levels:check && npm run size:gate"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

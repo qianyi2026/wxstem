@@ -55,8 +55,19 @@ export type {
   RunAdUsage,
 } from './meta/ads';
 
-export { completeLevel, createDefaultSave, parseSave, SAVE_KEY, SAVE_VERSION } from './meta/save';
-export type { CompleteLevelParams, LevelRecord, SaveDataV1 } from './meta/save';
+export {
+  completeLevel,
+  createDefaultSave,
+  EMPTY_ITEMS,
+  parseSave,
+  SAVE_KEY,
+  SAVE_VERSION,
+  withItems,
+} from './meta/save';
+export type { CompleteLevelParams, ItemInventory, ItemKind, LevelRecord, SaveDataV1 } from './meta/save';
+
+export { SHOP_ITEMS, consumeItem, findShopItem, itemCount, purchaseItem } from './meta/shop';
+export type { PurchaseResult, ShopItem, ShopRejectReason } from './meta/shop';
 
 export { BufferedAnalytics, MemoryAnalytics } from './meta/analytics';
 export type { Analytics, AnalyticsEvent, AnalyticsEventName, AnalyticsSink } from './meta/analytics';

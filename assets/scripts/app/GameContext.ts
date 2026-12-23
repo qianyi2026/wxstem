@@ -75,6 +75,17 @@ export class GameContext {
     this.analytics.track('save_write', { level: this.saveData.unlockedLevel });
   }
 
+  /** 页面进入埋点：八个页面统一从这里上报，便于核对漏斗 */
+  enterPage(page: string, props: Record<string, string | number | boolean> = {}): void {
+    this.analytics.track('page_enter', { page, ...props });
+  }
+
+  /** 存档替换 + 落盘：商店、道具消耗、设置修改共用 */
+  async replaceSave(next: SaveDataV1): Promise<void> {
+    this.saveData = next;
+    await this.persist();
+  }
+
   resetRunAds(): void {
     this.runAds = emptyRunAdUsage();
   }

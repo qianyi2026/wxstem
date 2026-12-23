@@ -5,15 +5,24 @@
 
 export type AnalyticsEventName =
   | 'app_launch'
+  | 'page_enter'
   | 'home_enter'
   | 'level_select'
   | 'level_start'
   | 'level_win'
   | 'level_fail'
+  | 'level_giveup'
   | 'ad_request'
   | 'ad_result'
+  | 'ad_fallback'
   | 'revive'
   | 'boost'
+  | 'item_use'
+  | 'shop_enter'
+  | 'shop_purchase'
+  | 'settings_enter'
+  | 'settings_change'
+  | 'privacy_click'
   | 'save_write';
 
 export interface AnalyticsEvent {

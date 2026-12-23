@@ -42,6 +42,13 @@ test('Mock 分享会记录调用参数', async () => {
   assert.deepEqual(platform.sharedOptions, [{ title: '一起来玩', query: 'from=test' }]);
 });
 
+test('Mock 震动计数可断言，且不抛错', async () => {
+  const platform = new MockPlatform();
+  await platform.vibrateShort();
+  await platform.vibrateShort();
+  assert.equal(platform.vibrateCount, 2);
+});
+
 test('Mock 系统信息包含安全区与屏幕尺寸', async () => {
   const info = await new MockPlatform().getSystemInfo();
   assert.equal(info.platform, 'devtools');

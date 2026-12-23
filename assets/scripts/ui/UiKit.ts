@@ -127,21 +127,34 @@ export function drawPattern(graphics: Graphics, pattern: number, size: number, c
   const index = ((pattern - 1) % 9) + 1;
 
   if (index === 1) {
-    graphics.circle(0, 0, half * 0.92);
+    graphics.roundRect(-half * 0.85, -half * 0.85, half * 1.7, half * 1.7, half * 0.22);
     graphics.fill();
     return;
   }
   if (index === 2) {
-    graphics.roundRect(-half * 0.85, -half * 0.85, half * 1.7, half * 1.7, half * 0.25);
+    graphics.circle(0, 0, half * 0.92);
     graphics.fill();
     return;
   }
   if (index === 9) {
-    graphics.circle(0, 0, half * 0.72);
+    // 月牙：粗弧线近似，与正式图 tile_gem09_moon 对应
+    graphics.lineWidth = half * 0.5;
+    graphics.arc(0, 0, half * 0.62, Math.PI * 0.35, Math.PI * 1.65, false);
     graphics.stroke();
     return;
   }
   if (index === 8) {
+    // 水滴：圆底 + 上三角，与正式图 tile_gem08_drop 对应
+    graphics.circle(0, -half * 0.2, half * 0.7);
+    graphics.fill();
+    graphics.moveTo(0, half * 0.95);
+    graphics.lineTo(-half * 0.46, half * 0.05);
+    graphics.lineTo(half * 0.46, half * 0.05);
+    graphics.close();
+    graphics.fill();
+    return;
+  }
+  if (index === 6) {
     const arm = half * 0.34;
     graphics.rect(-arm / 2, -half * 0.9, arm, half * 1.8);
     graphics.rect(-half * 0.9, -arm / 2, half * 1.8, arm);
@@ -165,10 +178,11 @@ export function makePatternNode(parent: Node, pattern: number, size: number, x: 
 }
 
 function polygonPoints(index: number, radius: number): number[] {
-  const sides = index === 3 ? 3 : index === 4 ? 4 : index === 5 ? 6 : index === 6 ? 5 : 10;
+  // 3 星 / 4 三角 / 5 六边 / 7 菱形，与正式图轮廓族顺序一致
+  const sides = index === 3 ? 10 : index === 4 ? 3 : index === 5 ? 6 : 4;
   const points: number[] = [];
   for (let i = 0; i < sides; i += 1) {
-    const ratio = index === 7 && i % 2 === 1 ? 0.45 : 1;
+    const ratio = index === 3 && i % 2 === 1 ? 0.45 : 1;
     const angle = -Math.PI / 2 + (Math.PI * 2 * i) / sides;
     points.push(Math.cos(angle) * radius * ratio, Math.sin(angle) * radius * ratio);
   }

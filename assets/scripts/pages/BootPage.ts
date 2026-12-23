@@ -1,6 +1,7 @@
 import { _decorator, Component, director } from 'cc';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
+import { preloadPatternArt } from '../ui/PatternArt';
 import { COLORS, canvasRoot, makeBackground, makeLabel } from '../ui/UiKit';
 
 const { ccclass } = _decorator;
@@ -14,6 +15,8 @@ export class BootPage extends Component {
     makeLabel(root, '叠宝石', 76, COLORS.white, 0, 140);
     makeLabel(root, '分层堆叠 · 三消收集', 28, COLORS.white, 0, 50);
     makeLabel(root, '加载中…', 24, COLORS.white, 0, -80);
+    GameContext.instance.enterPage('boot');
+    preloadPatternArt();
     void this.boot();
   }
 

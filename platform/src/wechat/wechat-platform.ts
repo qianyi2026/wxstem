@@ -108,6 +108,20 @@ export class WechatPlatform implements PlatformAdapter {
     return { ok: true };
   }
 
+  /** 短震动：低版本基础库没有该 API 或用户拒绝时静默忽略 */
+  vibrateShort(): Promise<void> {
+    if (typeof this.api.vibrateShort !== 'function') {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.api.vibrateShort?.({
+        type: 'light',
+        success: () => resolve(),
+        fail: () => resolve(),
+      });
+    });
+  }
+
   private getRewardedAd(adUnitId: string): WxRewardedVideoAd {
     const cached = this.rewardedAds.get(adUnitId);
     if (cached) {

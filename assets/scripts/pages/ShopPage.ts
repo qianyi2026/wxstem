@@ -1,18 +1,105 @@
-import { _decorator, Component, director } from 'cc';
+import { _decorator, Component, Node, director, tween, Vec3 } from 'cc';
+import { SHOP_ITEMS, itemCount, purchaseItem } from '../generated/core/index';
+import type { ShopItem } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
-import { COLORS, canvasRoot, makeBackground, makeButton, makeLabel } from '../ui/UiKit';
+import { GameContext } from '../app/GameContext';
+import { Feedback } from '../app/Feedback';
+import {
+  COLORS,
+  canvasRoot,
+  clearChildren,
+  makeBackground,
+  makeButton,
+  makeLabel,
+  makeNode,
+  makeRect,
+} from '../ui/UiKit';
 
 const { ccclass } = _decorator;
 
-/** 金币商店：M2 先保留入口，支付与真实商品在后续版本接入 */
+/**
+ * 金币商店：用通关累计金币购买局内道具。
+ * 购买直接扣本地存档金币并增加库存，道具在局内优先于激励视频使用。
+ */
 @ccclass('ShopPage')
 export class ShopPage extends Component {
+  private content: Node | null = null;
+
   start(): void {
+    const ctx = GameContext.instance;
+    ctx.enterPage('shop');
+    ctx.analytics.track('shop_enter', { coins: ctx.saveData.coins });
+
     const root = canvasRoot();
     makeBackground(root);
-    makeLabel(root, '金币商店', 48, COLORS.primaryDark, 0, 380);
-    makeLabel(root, '商品与支付将在后续版本开放', 26, COLORS.muted, 0, 260);
-    makeLabel(root, '当前仅保留入口', 24, COLORS.muted, 0, 190);
-    makeButton(root, '返回首页', 300, 76, 0, -300, () => director.loadScene(SceneRoutes.home), COLORS.primaryDark);
+    makeLabel(root, '金币商店', 48, COLORS.primaryDark, 0, 555);
+    this.content = makeNode(root, 'shop-content', 720, 900, 0, 60);
+    this.render();
+
+    makeLabel(root, '通关 +10 金币，重复挑战 +2 金币', 22, COLORS.muted, 0, -360);
+    makeButton(root, '返回首页', 300, 76, 0, -500, () => {
+      Feedback.tap();
+      director.loadScene(SceneRoutes.home);
+    }, COLORS.primaryDark);
+  }
+
+  private render(): void {
+    if (!this.content) {
+      return;
+    }
+    clearChildren(this.content);
+    const ctx = GameContext.instance;
+    makeLabel(this.content, `当前金币 ${ctx.saveData.coins}`, 30, COLORS.gold, 0, 380);
+
+    const startY = 230;
+    const gap = 190;
+    SHOP_ITEMS.forEach((item, index) => {
+      const y = startY - index * gap;
+      makeRect(this.content as Node, `card-${item.id}`, 620, 168, 0, y, COLORS.card, 20);
+      makeLabel(this.content as Node, item.name, 32, COLORS.primaryDark, 0, y + 48);
+      makeLabel(this.content as Node, item.desc, 22, COLORS.muted, 0, y + 10, 560);
+      makeLabel(this.content as Node, `已拥有 ${itemCount(ctx.saveData, item.item)}`, 20, COLORS.muted, -180, y - 52, 240);
+      const affordable = ctx.saveData.coins >= item.price;
+      makeButton(
+        this.content as Node,
+        `${item.price} 金币`,
+        220,
+        62,
+        165,
+        y - 52,
+        () => void this.buy(item),
+        affordable ? COLORS.primary : COLORS.muted,
+        affordable,
+      );
+    });
+  }
+
+  private async buy(item: ShopItem): Promise<void> {
+    const ctx = GameContext.instance;
+    const result = purchaseItem(ctx.saveData, item.id);
+    if (!result.ok) {
+      this.flash(result.reason === 'not_enough_coins' ? `金币不足，还差 ${item.price - ctx.saveData.coins}` : '商品不存在');
+      return;
+    }
+    await ctx.replaceSave(result.save);
+    Feedback.play('match');
+    Feedback.vibrate();
+    ctx.analytics.track('shop_purchase', {
+      item: item.id,
+      price: result.spent ?? item.price,
+      coins: result.save.coins,
+      owned: itemCount(result.save, item.item),
+    });
+    this.flash(`已购买 ${item.name}`);
+    this.render();
+  }
+
+  private flash(message: string): void {
+    const label = makeLabel(canvasRoot(), message, 26, COLORS.white, 0, -300, 620);
+    tween(label.node)
+      .delay(1)
+      .to(0.3, { scale: new Vec3(0.9, 0.9, 1) })
+      .call(() => label.node.destroy())
+      .start();
   }
 }

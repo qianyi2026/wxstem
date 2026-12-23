@@ -51,6 +51,12 @@ export interface WxApi {
   }): void;
   getSystemInfoSync(): WxSystemInfo;
   createRewardedVideoAd(options: { adUnitId: string }): WxRewardedVideoAd;
+  /** 基础库 2.1.0+ 才提供；老版本可能不存在 */
+  vibrateShort?(options: {
+    type?: 'heavy' | 'medium' | 'light';
+    success?: () => void;
+    fail?: (err: unknown) => void;
+  }): void;
   getStorageSync(key: string): unknown;
   setStorageSync(key: string, value: unknown): void;
   removeStorageSync(key: string): void;
