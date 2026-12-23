@@ -1,6 +1,7 @@
 import { _decorator, Component, director } from 'cc';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
+import { loadAdConfig } from '../app/AdConfig';
 import { preloadPatternArt } from '../ui/PatternArt';
 import { COLORS, canvasRoot, makeBackground, makeLabel } from '../ui/UiKit';
 
@@ -22,7 +23,10 @@ export class BootPage extends Component {
 
   private async boot(): Promise<void> {
     const ctx = GameContext.instance;
-    await ctx.boot();
+    // 广告位配置与存档并行加载；配置缺失时广告入口自动置灰，不影响进入游戏
+    await Promise.all([loadAdConfig(), ctx.boot()]);
+    // 首版不做分享链路，隐藏右上角转发菜单（R1 D-13）
+    ctx.platform.hideShareMenu();
     if (!ctx.adSupported) {
       // 基础库/微信版本过低：只禁用广告入口，游戏本身可正常玩
       makeLabel(canvasRoot(), '请升级微信到最新版本以获得完整体验', 22, COLORS.white, 0, -170, 660);

@@ -62,6 +62,8 @@ export interface WxApi {
   setStorageSync(key: string, value: unknown): void;
   removeStorageSync(key: string): void;
   shareAppMessage(options: WxShareOptions): void;
+  /** 隐藏右上角转发菜单；基础库 1.1.0+ */
+  hideShareMenu?(options?: { success?: () => void; fail?: (err: unknown) => void }): void;
 }
 
 declare global {

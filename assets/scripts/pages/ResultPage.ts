@@ -1,9 +1,10 @@
-import { _decorator, Component, Node, director, tween, Vec3 } from 'cc';
+import { _decorator, Component, Graphics, Node, director, tween, Vec3 } from 'cc';
 import { DEFAULT_AD_RULES, degradeCost, evaluateAd } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
 import { COLORS, canvasRoot, clearChildren, makeBackground, makeButton, makeLabel, makeNode, makeRect } from '../ui/UiKit';
+import { openAdMask } from '../ui/AdMask';
 
 const { ccclass } = _decorator;
 
@@ -66,8 +67,7 @@ export class ResultPage extends Component {
   private renderWin(levelIndex: number, moves: number, coinsEarned: number, stars: number, itemReward: number): void {
     const ctx = GameContext.instance;
     const panel = makeRect(this.content as Node, 'win-panel', 620, 430, 0, 190, COLORS.card, 24);
-    const filled = Math.max(1, Math.min(3, stars));
-    makeLabel(panel, `${'★'.repeat(filled)}${'☆'.repeat(3 - filled)}`, 44, COLORS.gold, 0, 145);
+    this.renderStars(panel, stars);
     makeLabel(panel, `本局步数 ${moves}`, 28, COLORS.text, 0, 75);
     const record = ctx.saveData.levels[`L${String(levelIndex).padStart(3, '0')}`];
     if (record) {
@@ -101,24 +101,44 @@ export class ResultPage extends Component {
     }, COLORS.muted);
   }
 
+  /** 三颗星逐颗点亮，未达成用描边态（R-02 展示口径） */
+  private renderStars(panel: Node, stars: number): void {
+    const filled = Math.max(1, Math.min(3, stars));
+    for (let i = 0; i < 3; i += 1) {
+      const node = makeNode(panel, `star-${i}`, 54, 54, (i - 1) * 62, 145);
+      const graphics = node.addComponent(Graphics);
+      const filledStar = i < filled;
+      graphics.fillColor = COLORS.gold;
+      graphics.strokeColor = filledStar ? COLORS.gold : COLORS.muted;
+      graphics.lineWidth = 3;
+      drawStar(graphics, 24);
+      if (filledStar) {
+        graphics.fill();
+      } else {
+        graphics.stroke();
+      }
+    }
+  }
+
   private renderLose(levelIndex: number, moves: number): void {
     const ctx = GameContext.instance;
     const panel = makeRect(this.content as Node, 'lose-panel', 620, 360, 0, 210, COLORS.card, 24);
     makeLabel(panel, `本局步数 ${moves}`, 28, COLORS.text, 0, 110);
-    makeLabel(panel, `槽位 ${ctx.game ? `${ctx.game.tray.length}/${ctx.game.capacity}` : '满'}`, 24, COLORS.muted, 0, 60);
-    makeLabel(panel, '收纳槽放满 7 个就结束本局', 20, COLORS.muted, 0, 10);
+    const capacity = ctx.game?.capacity ?? 7;
+    makeLabel(panel, `槽位 ${ctx.game ? `${ctx.game.tray.length}/${capacity}` : '满'}`, 24, COLORS.muted, 0, 60);
+    makeLabel(panel, `收纳槽放满 ${capacity} 个就结束本局`, 20, COLORS.muted, 0, 10);
     makeLabel(panel, '再试一次，或者用一次复活继续', 22, COLORS.primaryDark, 0, -55, 560);
 
     const revived = ctx.runRevived || ctx.runAds.revive >= DEFAULT_AD_RULES.revivePerRun;
     const totalFull = ctx.runAds.total >= DEFAULT_AD_RULES.totalPerRun;
     // 复活入口可见性只由「本局是否已复活 / 单局广告是否已满 3 次」决定，与每日 20 次无关
-    const adAvailable = ctx.adSupported && !revived && !totalFull && !this.adDenied;
+    const adAvailable = ctx.canShowAd('revive') && !revived && !totalFull && !this.adDenied;
     const reviveCost = degradeCost('revive');
     const canPay = ctx.saveData.coins >= reviveCost;
 
     if (!revived && !totalFull) {
       if (adAvailable) {
-        makeButton(this.content as Node, '看视频 · 清空 3 格继续', 460, 84, 0, 55, () => void this.reviveByAd());
+        makeButton(this.content as Node, '看视频 · 清空 3 格继续', 460, 84, 0, 55, () => this.reviveByAd());
       } else if (canPay) {
         makeButton(this.content as Node, `花 ${reviveCost} 金币 · 清空 3 格继续`, 460, 84, 0, 55, () => void this.reviveByCoins(), COLORS.primary);
       } else {
@@ -134,42 +154,32 @@ export class ResultPage extends Component {
     makeButton(this.content as Node, '返回首页', 380, 74, 0, -170, () => this.goHome(), COLORS.muted);
   }
 
-  private async reviveByAd(): Promise<void> {
+  private reviveByAd(): void {
     if (this.busy) {
       return;
     }
     const ctx = GameContext.instance;
     const decision = evaluateAd('revive', ctx.runAds, ctx.dailyAds, ctx.today);
-    if (!ctx.adSupported || !decision.allowed) {
+    if (!ctx.canShowAd('revive') || !decision.allowed) {
       this.adDenied = true;
       this.render();
       this.toast(decision.reason === 'daily_limit' ? '今日广告次数已用完' : '广告暂不可用');
       return;
     }
-    this.busy = true;
+    const cost = degradeCost('revive');
     ctx.analytics.track('ad_request', { placement: 'revive', from: 'result' });
-    let filled = false;
-    try {
-      // 5s 未就绪按「广告不可用」处理，原地切换金币降级
-      const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000));
-      const played = ctx.platform
-        .showRewardedVideo('mock-revive')
-        .then((result) => result.watched)
-        .catch(() => false);
-      filled = await Promise.race([played, timeout]);
-    } catch {
-      filled = false;
-    }
-    this.busy = false;
-    if (!filled) {
-      // 原地切换为金币降级，不弹第二个窗
-      this.adDenied = true;
-      this.render();
-      this.toast('广告暂不可用');
-      return;
-    }
-    ctx.recordAd('revive');
-    this.doRevive();
+    openAdMask({
+      placement: 'revive',
+      title: '看视频 · 复活',
+      desc: '完整观看后清空收纳槽 3 格，继续本局',
+      adUnitId: ctx.adUnitId('revive'),
+      onWatched: () => {
+        ctx.recordAd('revive');
+        this.doRevive();
+      },
+      fallback: { label: `花 ${cost} 金币复活`, onSelect: () => void this.reviveByCoins() },
+      onClose: () => this.render(),
+    });
   }
 
   private async reviveByCoins(): Promise<void> {
@@ -218,4 +228,21 @@ export class ResultPage extends Component {
       .call(() => label.node.destroy())
       .start();
   }
+}
+
+/** 五角星路径：中心在 (0,0)，外径 radius */
+function drawStar(graphics: Graphics, radius: number): void {
+  const inner = radius * 0.45;
+  for (let i = 0; i < 10; i += 1) {
+    const r = i % 2 === 0 ? radius : inner;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = Math.cos(angle) * r;
+    const y = Math.sin(angle) * r;
+    if (i === 0) {
+      graphics.moveTo(x, y);
+    } else {
+      graphics.lineTo(x, y);
+    }
+  }
+  graphics.close();
 }

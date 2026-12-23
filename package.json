@@ -25,7 +25,8 @@
     "levels:check": "node --experimental-strip-types --import ./tools/ts/register.mjs tools/level-checker/cli.ts check --levels configs/levels",
     "size:gate": "node tools/build-size-gate/check.mjs",
     "size:gate:require": "node tools/build-size-gate/check.mjs --require",
-    "verify": "npm run sync:check && npm run typecheck && npm run typecheck:assets && npm run test && npm run levels:check && npm run size:gate"
+    "verify": "npm run sync && npm run typecheck && npm run typecheck:assets && npm run test && npm run levels:check && npm run size:gate",
+    "prebuild": "node tools/sync-shared.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

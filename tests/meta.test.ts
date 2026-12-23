@@ -14,6 +14,7 @@ import {
   parseSave,
   recordAdUse,
   resolveRewardedPlayback,
+  SAVE_KEY,
   starsForRun,
 } from '../core/src/index';
 
@@ -79,6 +80,10 @@ test('存档默认值：100 金币、道具 2/1/1、引导未完成', () => {
   const save = createDefaultSave(TODAY);
   assert.equal(save.version, 1);
   assert.equal(save.unlockedLevel, 1);
+  assert.equal(save.levelProgress.length, 40);
+  assert.equal(save.levelProgress[0], 1);
+  assert.equal(save.levelProgress[1], 0);
+  assert.equal(SAVE_KEY, 'save_v1');
   assert.equal(save.coins, 100);
   assert.deepEqual(save.items, { undo: 2, shuffle: 1, remove: 1 });
   assert.equal(save.tutorialDone, false);
@@ -96,6 +101,9 @@ test('通关：首通按星级 20/30/40，重玩固定 10，星级只升不降',
   const oneStar = completeLevel(save, { levelId: 'L001', levelIndex: 1, moves: 40, today: TODAY, starRating: 1 });
   assert.equal(oneStar.coins, 120);
   assert.equal(oneStar.unlockedLevel, 2);
+  assert.equal(oneStar.levelProgress[0], 2);
+  assert.equal(oneStar.levelProgress[1], 1);
+  assert.equal(oneStar.levelProgress[2], 0);
   assert.deepEqual(oneStar.levels.L001, { cleared: true, bestMoves: 40, stars: 1 });
 
   const threeStar = completeLevel(save, { levelId: 'L002', levelIndex: 2, moves: 20, today: TODAY, starRating: 3 });

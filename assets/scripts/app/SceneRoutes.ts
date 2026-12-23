@@ -10,7 +10,6 @@ export const SceneRoutes = {
   result: 'result',
   shop: 'shop',
   settings: 'settings',
-  adReward: 'ad-reward',
 } as const;
 
 export type SceneRoute = (typeof SceneRoutes)[keyof typeof SceneRoutes];

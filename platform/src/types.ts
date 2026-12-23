@@ -32,9 +32,15 @@ export interface LoginResult {
   readonly code: string;
 }
 
+export type RewardedStatus = 'watched' | 'closed' | 'unavailable';
+
 export interface RewardedVideoResult {
-  /** 是否完整看完；未看完不应发放奖励 */
-  readonly watched: boolean;
+  /**
+   * - watched：完整观看，可发奖并计 1 次；
+   * - closed：用户中途关闭，不发奖、不计次、不占额度；
+   * - unavailable：无填充 / 加载失败 / 超时，走金币降级。
+   */
+  readonly status: RewardedStatus;
 }
 
 export interface ShareOptions {
@@ -62,6 +68,8 @@ export interface PlatformAdapter {
   showRewardedVideo(adUnitId: string): Promise<RewardedVideoResult>;
   /** 短震动；不支持或失败时静默降级，不打断游戏流程 */
   vibrateShort(): Promise<void>;
+  /** 隐藏微信右上角转发菜单（首版不做分享链路） */
+  hideShareMenu(): void;
   readonly storage: StorageLike;
   share(options: ShareOptions): Promise<ShareResult>;
 }

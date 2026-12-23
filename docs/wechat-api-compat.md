@@ -20,11 +20,12 @@
 | `wx.getSystemInfoSync` | 1.0.0（`SDKVersion` 字段自 1.1.0 起提供） | 同上 | 屏幕尺寸/安全区与版本判定；缺失字段按不支持处理 |
 | `wx.createRewardedVideoAd` | 2.0.4 | 同上 | 激励视频（复活 / 洗牌 / +3 槽）；加载失败或 5s 未就绪切金币降级 |
 | `wx.vibrateShort` | 2.1.0 | 同上 | 消除/失败的短震动；运行时用 `typeof` 兜底，缺失则静默跳过 |
+| `wx.hideShareMenu` | 1.1.0 | 同上 | 启动时隐藏右上角转发菜单（首版不做分享链路）；缺失则跳过 |
 | `wx.login` | 1.0.0 | 同上 | 适配层已实现，**当前版本未调用**（零采集、无账号体系） |
 | `wx.shareAppMessage` | 1.0.0 | 同上 | 适配层已实现，**当前版本未调用**（首版无分享入口） |
 
 ## 说明
 
 - 首版零采集零上报：未使用任何网络请求、统计、云开发或开放数据域 API。
-- 广告位 ID 尚未配置，`showRewardedVideo()` 走 Mock 适配层，不影响基础库版本结论。
+- 广告位 ID 已改为配置读取（`configs/ads.json` → `assets/resources/configs/ads.json`），留空时广告入口置灰并走金币/道具兜底，不再硬编码 mock。
 - 若后续启用登录/分享/广告位，最低基础库仍为 2.1.0；只有新增更高版本 API（如 `wx.createRewardedVideoAd` 的多例模式、`wx.getSystemInfo` 替代接口等）时才需要重新回填本文件。

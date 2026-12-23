@@ -25,14 +25,24 @@ test('Mock 本地存档支持读写与删除', async () => {
   assert.equal(await platform.storage.get('save'), null);
 });
 
-test('Mock 激励视频结果可配置', async () => {
-  const rewarded = await new MockPlatform().showRewardedVideo('adunit-test');
-  assert.deepEqual(rewarded, { watched: true });
+test('Mock 激励视频三态：watched / closed / unavailable', async () => {
+  assert.deepEqual(await new MockPlatform().showRewardedVideo('adunit-test'), { status: 'watched' });
+  assert.deepEqual(
+    await new MockPlatform({ rewardedStatus: 'closed' }).showRewardedVideo('adunit-test'),
+    { status: 'closed' },
+  );
+  assert.deepEqual(
+    await new MockPlatform({ rewardedStatus: 'unavailable' }).showRewardedVideo('adunit-test'),
+    { status: 'unavailable' },
+  );
+  // 未配置广告位不抛错，按不可用处理
+  assert.deepEqual(await new MockPlatform().showRewardedVideo(''), { status: 'unavailable' });
+});
 
-  const skipped = await new MockPlatform({ rewardedWatched: false }).showRewardedVideo('adunit-test');
-  assert.deepEqual(skipped, { watched: false });
-
-  await assert.rejects(() => new MockPlatform().showRewardedVideo(''), /广告位 ID/);
+test('Mock 可隐藏转发菜单', () => {
+  const platform = new MockPlatform();
+  platform.hideShareMenu();
+  assert.equal(platform.hideShareMenuCount, 1);
 });
 
 test('Mock 分享会记录调用参数', async () => {

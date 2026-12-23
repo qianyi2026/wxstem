@@ -21,7 +21,7 @@ export interface ShopItem {
 export const SHOP_ITEMS: readonly ShopItem[] = [
   { id: 'undo_pack', name: '撤回', desc: '把最近一次入槽的方块放回原位', price: 60, item: 'undo' },
   { id: 'shuffle_pack', name: '洗牌', desc: '重排场上剩余方块的图案', price: 80, item: 'shuffle' },
-  { id: 'remove_pack', name: '移出', desc: '移出收纳槽最早入槽的 1 个方块', price: 100, item: 'remove' },
+  { id: 'remove_pack', name: '移出', desc: '把数量最多的图案整组移出（2 个）', price: 100, item: 'remove' },
 ];
 
 export type ShopRejectReason = 'unknown_item' | 'not_enough_coins' | 'item_full';

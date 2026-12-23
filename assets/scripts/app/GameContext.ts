@@ -5,6 +5,7 @@
  * 首版零采集零上报：analytics 使用 NoopAnalytics，接口保留但不启用。
  */
 import { createPlatform } from '../generated/platform/index';
+import { adUnitIdFor, hasAdUnit } from './AdConfig';
 import type { PlatformAdapter } from '../generated/platform/index';
 import {
   NoopAnalytics,
@@ -83,6 +84,16 @@ export class GameContext {
 
   get today(): string {
     return todayKey();
+  }
+
+  /** 当前点位是否可拉起真实激励视频（版本 + 配置双条件） */
+  canShowAd(placement: RewardPlacement): boolean {
+    return this.adSupported && hasAdUnit(placement);
+  }
+
+  /** 当前点位的广告位 ID；未配置时为空串（不会拉起广告） */
+  adUnitId(placement: RewardPlacement): string {
+    return adUnitIdFor(placement);
   }
 
   /** 供 evaluateAd / normalizeDaily 使用的每日计数视图 */
@@ -172,7 +183,6 @@ export class GameContext {
       levelIndex,
       moves,
       today: this.today,
-      blockCount: level.blocks.length,
       starRating: stars,
     });
     await this.persist();

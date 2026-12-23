@@ -14,6 +14,8 @@ import { Feedback } from '../app/Feedback';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { renderPattern } from '../ui/PatternArt';
 import { playMatchFx, preloadMatchFx } from '../ui/MatchFx';
+import { openAdMask } from '../ui/AdMask';
+import { showConfirm } from '../ui/ConfirmDialog';
 import {
   COLORS,
   canvasRoot,
@@ -103,7 +105,6 @@ export class GamePage extends Component {
     });
 
     makeButton(root, '返回', 110, 56, -290, 590, () => this.leaveToHome(), COLORS.muted);
-    makeButton(root, '广告', 96, 52, 292, 590, () => director.loadScene(SceneRoutes.adReward), COLORS.muted);
     makeLabel(root, this.level.name, 34, COLORS.primaryDark, 0, 590);
     this.hud = makeLabel(root, '', 24, COLORS.text, 0, 540);
 
@@ -121,6 +122,16 @@ export class GamePage extends Component {
 
   private leaveToHome(): void {
     Feedback.tap();
+    if (this.game && this.game.status === 'playing') {
+      showConfirm({
+        title: '退出本局？',
+        message: '退出将丢失本局进度，已消除的方块不会保留',
+        confirmLabel: '退出并返回首页',
+        cancelLabel: '继续游戏',
+        onConfirm: () => director.loadScene(SceneRoutes.home),
+      });
+      return;
+    }
     director.loadScene(SceneRoutes.home);
   }
 
@@ -281,7 +292,7 @@ export class GamePage extends Component {
     const left = Math.max(0, DEFAULT_AD_RULES.boostPerRun - ctx.runAds.boost);
     const exhausted = decision.reason === 'run_total_limit' || decision.reason === 'placement_limit';
     const dailyOut = decision.reason === 'daily_limit';
-    const canAd = ctx.adSupported && decision.allowed;
+    const canAd = ctx.canShowAd('boost_shuffle') && decision.allowed;
     const shuffleCost = degradeCost('boost_shuffle');
     const slotsCost = degradeCost('boost_slots');
     const shuffleTickets = itemCount(ctx.saveData, 'shuffle');
@@ -320,7 +331,7 @@ export class GamePage extends Component {
     if (!this.game.slotBoostApplied) {
       let slotsLabel: string;
       let slotsEnabled: boolean;
-      if (canAd) {
+      if (ctx.canShowAd('boost_slots') && decision.allowed) {
         slotsLabel = `+3 槽位 (${left}/2)`;
         slotsEnabled = true;
       } else if (exhausted || dailyOut) {
@@ -459,14 +470,21 @@ export class GamePage extends Component {
       this.flash('本局次数已用完');
       return;
     }
-    if (ctx.adSupported && decision.allowed) {
-      const filled = await this.playRewarded(kind);
-      if (filled) {
-        ctx.recordAd(kind);
-        this.applyBoost(kind);
-        this.flash(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
-        return;
-      }
+    if (ctx.canShowAd(kind)) {
+      const cost = degradeCost(kind);
+      openAdMask({
+        placement: kind,
+        title: kind === 'boost_shuffle' ? '看视频 · 洗牌' : '看视频 · 槽位 +3',
+        desc: kind === 'boost_shuffle' ? '完整观看后重排场上剩余图案' : '完整观看后本局槽位上限提升到 10',
+        adUnitId: ctx.adUnitId(kind),
+        onWatched: () => {
+          ctx.recordAd(kind);
+          this.applyBoost(kind);
+          this.flash(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
+        },
+        fallback: { label: `花 ${cost} 金币继续`, onSelect: () => void this.degradeBoost(kind) },
+      });
+      return;
     }
     await this.degradeBoost(kind);
   }
@@ -534,20 +552,6 @@ export class GamePage extends Component {
     director.loadScene(SceneRoutes.result);
   }
 
-  private async playRewarded(kind: RewardPlacement): Promise<boolean> {
-    try {
-      // 5s 未就绪按「广告不可用」处理，交给金币降级
-      const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000));
-      const played = GameContext.instance.platform
-        .showRewardedVideo(`mock-${kind}`)
-        .then((result) => result.watched)
-        .catch(() => false);
-      return await Promise.race([played, timeout]);
-    } catch {
-      return false;
-    }
-  }
-
   // ---------------- 新手引导（P0，三步不阻断） ----------------
 
   private startTutorialIfNeeded(): void {
@@ -582,7 +586,7 @@ export class GamePage extends Component {
         ? '点亮方块，把它放进下方收纳槽'
         : this.tutorialStep === 2
           ? '再点两枚同图案，凑满 3 个就能消除'
-          : '收纳槽放满 7 个就结束本局';
+          : `收纳槽放满 ${this.game?.capacity ?? 7} 个就结束本局`;
     makeLabel(this.tutorialLayer, text, 24, COLORS.primaryDark, 0, -330, 660);
   }
 

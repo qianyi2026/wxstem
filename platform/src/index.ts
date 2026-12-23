@@ -12,6 +12,7 @@ export type {
   LoginResult,
   PlatformAdapter,
   PlatformName,
+  RewardedStatus,
   RewardedVideoResult,
   SafeArea,
   ShareOptions,

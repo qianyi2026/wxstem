@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, director, tween, Vec3 } from 'cc';
+import { _decorator, Component, JsonAsset, Node, director, resources, tween, Vec3 } from 'cc';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
@@ -18,7 +18,7 @@ const { ccclass } = _decorator;
 
 /**
  * 设置页：音效与振动开关实时生效并落本地存档；
- * 隐私政策入口当前为占位，等待平台隐私协议与法务文案。
+ * 隐私政策以遮罩层展示 configs/privacy.json 的可配置文案（R1 D-06）。
  */
 @ccclass('SettingsPage')
 export class SettingsPage extends Component {
@@ -104,7 +104,36 @@ export class SettingsPage extends Component {
   private showPrivacy(): void {
     const ctx = GameContext.instance;
     ctx.analytics.track('privacy_click');
-    this.flash('本游戏不采集任何个人信息，进度仅存本机');
+    const root = canvasRoot();
+    const layer = makeRect(root, 'privacy-mask', 720, 1280, 0, 0, COLORS.overlay);
+    const panel = makeRect(layer, 'privacy-panel', 640, 980, 0, 0, COLORS.card, 24);
+    makeLabel(panel, '隐私政策', 38, COLORS.primaryDark, 0, 440);
+    const body = makeNode(panel, 'privacy-body', 600, 780, 0, -20);
+
+    resources.load('configs/privacy', JsonAsset, (err, asset) => {
+      if (body && body.isValid) {
+        clearChildren(body);
+        const config = !err && asset ? (asset.json as PrivacyConfig | null) : null;
+        this.renderPrivacy(body, config);
+      }
+    });
+    makeButton(panel, '关闭', 300, 70, 0, -455, () => layer.destroy(), COLORS.primaryDark);
+  }
+
+  private renderPrivacy(body: Node, config: PrivacyConfig | null): void {
+    const data = config ?? FALLBACK_PRIVACY;
+    makeLabel(body, data.title, 26, COLORS.text, 0, 330, 580);
+    makeLabel(body, `更新日期：${data.updatedAt}`, 20, COLORS.muted, 0, 295, 580);
+    let y = 250;
+    for (const section of data.sections) {
+      makeLabel(body, section.heading, 22, COLORS.primaryDark, 0, y, 580);
+      y -= 32;
+      for (const line of section.lines) {
+        makeLabel(body, line, 20, COLORS.text, 0, y, 580);
+        y -= 28;
+      }
+      y -= 10;
+    }
   }
 
   private artStateText(): string {
@@ -121,3 +150,25 @@ export class SettingsPage extends Component {
       .start();
   }
 }
+
+interface PrivacySection {
+  readonly heading: string;
+  readonly lines: readonly string[];
+}
+
+interface PrivacyConfig {
+  readonly title: string;
+  readonly updatedAt: string;
+  readonly sections: readonly PrivacySection[];
+}
+
+/** 配置缺失时的兜底文案：明确声明不采集、仅本地存储 */
+const FALLBACK_PRIVACY: PrivacyConfig = {
+  title: '叠宝石隐私保护指引',
+  updatedAt: '2026-12-23',
+  sections: [
+    { heading: '一、我们收集的信息', lines: ['本游戏不收集、不上传任何个人信息。', '无账号体系，不要求授权登录。'] },
+    { heading: '二、信息的存储', lines: ['关卡进度、金币、道具与设置仅保存在本机。'] },
+    { heading: '三、你的权利', lines: ['卸载小游戏或清理微信缓存即可删除本地数据。'] },
+  ],
+};

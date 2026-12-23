@@ -6,7 +6,7 @@ import { COLORS, canvasRoot, makeBackground, makeButton, makeLabel } from '../ui
 
 const { ccclass } = _decorator;
 
-/** 首页：开始游戏、关卡选择、商店、设置、广告复活/增益入口 */
+/** 首页：开始游戏、关卡选择、商店、设置（广告仅在对局/结算内以遮罩层出现） */
 @ccclass('HomePage')
 export class HomePage extends Component {
   start(): void {
@@ -26,9 +26,8 @@ export class HomePage extends Component {
     makeButton(root, '关卡选择', 420, 84, 0, 60, () => this.go(SceneRoutes.levelSelect), COLORS.primaryDark);
     makeButton(root, `金币商店 · 道具 ${ctx.saveData.items.undo + ctx.saveData.items.shuffle + ctx.saveData.items.remove}`, 420, 84, 0, -50, () => this.go(SceneRoutes.shop), COLORS.primaryDark);
     makeButton(root, '设置', 420, 84, 0, -160, () => this.go(SceneRoutes.settings), COLORS.primaryDark);
-    makeButton(root, '广告复活 / 增益说明', 360, 68, 0, -255, () => this.go(SceneRoutes.adReward), COLORS.muted);
 
-    makeLabel(root, 'M3 · 八页贯通版本 · 首版零采集', 22, COLORS.muted, 0, -520);
+    makeLabel(root, 'M3 · 首版零采集 · 无账号体系', 22, COLORS.muted, 0, -420);
   }
 
   private go(route: (typeof SceneRoutes)[keyof typeof SceneRoutes]): void {

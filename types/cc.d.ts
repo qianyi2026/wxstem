@@ -26,6 +26,7 @@ declare module 'cc' {
   export class Node {
     constructor(name?: string);
     name: string;
+    active: boolean;
     readonly isValid: boolean;
     readonly position: Vec3;
     static EventType: { TOUCH_END: string; TOUCH_START: string };

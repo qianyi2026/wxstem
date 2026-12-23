@@ -55,12 +55,13 @@ export class WechatPlatform implements PlatformAdapter {
   }
 
   showRewardedVideo(adUnitId: string): Promise<RewardedVideoResult> {
-    if (adUnitId.length === 0) {
-      return Promise.reject(new Error('showRewardedVideo 需要有效的广告位 ID'));
+    if (adUnitId.trim().length === 0) {
+      // 未配置广告位：按「不可用」处理，由上层走金币/道具兜底
+      return Promise.resolve({ status: 'unavailable' });
     }
     const ad = this.getRewardedAd(adUnitId);
 
-    return new Promise<RewardedVideoResult>((resolve, reject) => {
+    return new Promise<RewardedVideoResult>((resolve) => {
       let settled = false;
 
       const cleanup = (): void => {
@@ -75,27 +76,23 @@ export class WechatPlatform implements PlatformAdapter {
         cleanup();
         resolve(result);
       };
-      const fail = (err: unknown): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        cleanup();
-        reject(toError(err, '激励视频播放失败'));
+      const fail = (): void => {
+        // 加载/播放失败统一视为无填充，不向上抛错，避免打断局内流程
+        finish({ status: 'unavailable' });
       };
       function onClose(result?: WxRewardedVideoCloseResult): void {
-        // 老版本基础库没有 isEnded 字段，按看完处理
-        finish({ watched: result?.isEnded !== false });
+        // 只认明确的 isEnded === true；字段缺失（老基础库）按未看完处理，防止误发奖
+        finish({ status: result?.isEnded === true ? 'watched' : 'closed' });
       }
-      function onError(err: unknown): void {
-        fail(err);
+      function onError(): void {
+        fail();
       }
 
       ad.onClose(onClose);
       ad.onError(onError);
       ad.load()
         .then(() => ad.show())
-        .catch(fail);
+        .catch(() => fail());
     });
   }
 
@@ -106,6 +103,12 @@ export class WechatPlatform implements PlatformAdapter {
       query: options.query,
     });
     return { ok: true };
+  }
+
+  hideShareMenu(): void {
+    if (typeof this.api.hideShareMenu === 'function') {
+      this.api.hideShareMenu({});
+    }
   }
 
   /** 短震动：低版本基础库没有该 API 或用户拒绝时静默忽略 */

@@ -52,6 +52,12 @@ export interface SaveDataV1 {
   readonly levelStars: readonly number[];
   /** 40 关是否首通，索引 = 关卡序号 - 1（Q-13 必含字段） */
   readonly levelFirstClear: readonly boolean[];
+  /**
+   * 关卡进度兼容字段（Q-13 必含 `levelProgress`）：
+   * 索引 = 关卡序号 - 1，0 = 未解锁，1 = 已解锁，2 = 已通关。
+   * 与 unlockedLevel / levelFirstClear 同源，导出存档时保持同步。
+   */
+  readonly levelProgress: readonly number[];
   /** 每日广告计数日期戳 adDailyDate（Q-13 必含字段） */
   readonly adDailyDate: string;
   /** 每日广告已用次数 adDailyCount，上限 20 */
@@ -72,6 +78,7 @@ export function createDefaultSave(today: string): SaveDataV1 {
     levels: {},
     levelStars: new Array<number>(40).fill(0),
     levelFirstClear: new Array<boolean>(40).fill(false),
+    levelProgress: buildProgressFromUnlocked(1, 40),
     adDailyDate: today,
     adDailyCount: 0,
     adTotalUsed: 0,
@@ -146,15 +153,33 @@ export function parseSave(raw: unknown, today: string, maxLevel = 40): SaveDataV
     }
   }
 
+  let unlockedLevel = clamp(toNonNegativeInt(data.unlockedLevel) || 1, 1, maxLevel);
+  const levelProgress = buildProgressFromUnlocked(unlockedLevel, maxLevel);
+  if (Array.isArray(data.levelProgress)) {
+    // 兼容字段：以存档里的进度数组为准，与 levelFirstClear 交叉校正
+    for (let i = 0; i < maxLevel; i += 1) {
+      const value = toNonNegativeInt((data.levelProgress as unknown[])[i]);
+      levelProgress[i] = value >= 2 || levelFirstClear[i] ? 2 : value === 1 ? 1 : 0;
+    }
+    // 进度数组与 unlockedLevel 不一致时，取两者更靠后的解锁位置
+    for (let i = maxLevel - 1; i >= 0; i -= 1) {
+      if ((levelProgress[i] ?? 0) > 0) {
+        unlockedLevel = Math.max(unlockedLevel, i + 1);
+        break;
+      }
+    }
+  }
+
   const settingsRaw = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Record<string, unknown>;
   const itemsRaw = (data.items && typeof data.items === 'object' ? data.items : {}) as Record<string, unknown>;
   return {
     version: 1,
-    unlockedLevel: clamp(toNonNegativeInt(data.unlockedLevel) || 1, 1, maxLevel),
+    unlockedLevel,
     coins: clampCoins(toNonNegativeInt(data.coins)),
     levels: levelRecords,
     levelStars,
     levelFirstClear,
+    levelProgress,
     adDailyDate: ads.date,
     adDailyCount: ads.usedToday,
     adTotalUsed: toNonNegativeInt(data.adTotalUsed ?? legacyAds.totalUsed),
@@ -177,8 +202,7 @@ export interface CompleteLevelParams {
   readonly moves: number;
   readonly today: string;
   readonly maxLevel?: number;
-  /** 方块数：用于推导星级；缺省按 3★ 处理 */
-  readonly blockCount?: number;
+  /** 本局星级（由 starsForRun 计算后传入）；缺省按 1★ 处理 */
   readonly starRating?: number;
 }
 
@@ -212,9 +236,16 @@ export function completeLevel(save: SaveDataV1, params: CompleteLevelParams): Sa
     levelFirstClear[arrayIndex] = true;
   }
 
+  const unlockedLevel = clamp(Math.max(save.unlockedLevel, params.levelIndex + 1), 1, maxLevel);
+  const levelProgress = buildProgressFromUnlocked(unlockedLevel, maxLevel);
+  if (arrayIndex >= 0 && arrayIndex < maxLevel) {
+    levelProgress[arrayIndex] = 2;
+  }
+
   return {
     ...save,
-    unlockedLevel: clamp(Math.max(save.unlockedLevel, params.levelIndex + 1), 1, maxLevel),
+    unlockedLevel,
+    levelProgress,
     coins: clampCoins(save.coins + coinsEarned),
     levels: {
       ...save.levels,
@@ -233,6 +264,11 @@ export function completeLevel(save: SaveDataV1, params: CompleteLevelParams): Sa
 /** 首通额外奖励数量（结算页展示用） */
 export function clearItemRewardCount(params: { stars: number; levelIndex: number; firstClear: boolean }): number {
   return params.firstClear ? firstClearItemCount(params.stars, params.levelIndex) : 0;
+}
+
+/** 由已解锁关卡号生成 levelProgress：已解锁及之前为 1，其余 0 */
+function buildProgressFromUnlocked(unlockedLevel: number, maxLevel: number): number[] {
+  return Array.from({ length: maxLevel }, (_, index) => (index < unlockedLevel ? 1 : 0));
 }
 
 function toNonNegativeInt(value: unknown): number {

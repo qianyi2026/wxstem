@@ -13,7 +13,9 @@ import type {
 } from '../types';
 
 export interface MockPlatformOptions {
-  /** 激励视频默认是否按「看完」返回，测试分支时改这里 */
+  /** 激励视频返回状态，默认 watched；测试 closed / unavailable 分支时改这里 */
+  readonly rewardedStatus?: 'watched' | 'closed' | 'unavailable';
+  /** 兼容旧参数：false 等价于 closed */
   readonly rewardedWatched?: boolean;
   readonly systemInfo?: Partial<SystemInfo>;
 }
@@ -35,15 +37,17 @@ export class MockPlatform implements PlatformAdapter {
   readonly sharedOptions: ShareOptions[] = [];
   /** 记录震动次数，便于单测断言 */
   vibrateCount = 0;
+  /** 记录隐藏转发菜单调用次数 */
+  hideShareMenuCount = 0;
 
   private readonly data = new Map<string, string>();
   private readonly systemInfo: SystemInfo;
-  private readonly rewardedWatched: boolean;
+  private readonly rewardedStatus: 'watched' | 'closed' | 'unavailable';
   private loginSeq = 0;
 
   constructor(options: MockPlatformOptions = {}) {
     this.systemInfo = { ...DEFAULT_SYSTEM_INFO, ...options.systemInfo };
-    this.rewardedWatched = options.rewardedWatched ?? true;
+    this.rewardedStatus = options.rewardedStatus ?? (options.rewardedWatched === false ? 'closed' : 'watched');
     this.storage = {
       get: async <T>(key: string): Promise<T | null> => {
         const raw = this.data.get(key);
@@ -68,10 +72,14 @@ export class MockPlatform implements PlatformAdapter {
   }
 
   async showRewardedVideo(adUnitId: string): Promise<RewardedVideoResult> {
-    if (adUnitId.length === 0) {
-      throw new Error('showRewardedVideo 需要有效的广告位 ID');
+    if (adUnitId.trim().length === 0) {
+      return { status: 'unavailable' };
     }
-    return { watched: this.rewardedWatched };
+    return { status: this.rewardedStatus };
+  }
+
+  hideShareMenu(): void {
+    this.hideShareMenuCount += 1;
   }
 
   async share(options: ShareOptions): Promise<ShareResult> {
