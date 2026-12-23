@@ -29,7 +29,7 @@ export class SettingsPage extends Component {
     ctx.enterPage('settings');
     ctx.analytics.track('settings_enter', {
       sound: ctx.saveData.settings.sound,
-      vibration: ctx.saveData.settings.vibration,
+      vibrate: ctx.saveData.settings.vibrate,
     });
 
     const root = canvasRoot();
@@ -52,9 +52,9 @@ export class SettingsPage extends Component {
     }
     clearChildren(this.content);
     const ctx = GameContext.instance;
-    const rows: Array<{ key: 'sound' | 'vibration'; title: string; hint: string }> = [
+    const rows: Array<{ key: 'sound' | 'vibrate'; title: string; hint: string }> = [
       { key: 'sound', title: '音效', hint: '点击、消除、失败提示音' },
-      { key: 'vibration', title: '振动', hint: '消除与失败时短震动' },
+      { key: 'vibrate', title: '振动', hint: '消除与失败时短震动' },
     ];
 
     rows.forEach((row, index) => {
@@ -77,11 +77,11 @@ export class SettingsPage extends Component {
 
     makeRect(this.content as Node, 'row-privacy', 620, 120, 0, -150, COLORS.card, 20);
     makeLabel(this.content as Node, '隐私政策', 30, COLORS.text, -150, -128, 240);
-    makeLabel(this.content as Node, '入口占位，待平台隐私协议接入', 20, COLORS.muted, -100, -172, 420);
+    makeLabel(this.content as Node, '本游戏不采集、不上传任何个人信息', 20, COLORS.muted, -100, -172, 420);
     makeButton(this.content as Node, '查看', 160, 60, 200, -150, () => this.showPrivacy(), COLORS.primaryDark);
   }
 
-  private async toggle(key: 'sound' | 'vibration'): Promise<void> {
+  private async toggle(key: 'sound' | 'vibrate'): Promise<void> {
     const ctx = GameContext.instance;
     const next = !ctx.saveData.settings[key];
     await ctx.replaceSave({
@@ -104,7 +104,7 @@ export class SettingsPage extends Component {
   private showPrivacy(): void {
     const ctx = GameContext.instance;
     ctx.analytics.track('privacy_click');
-    this.flash('隐私政策入口占位，待接入平台协议');
+    this.flash('本游戏不采集任何个人信息，进度仅存本机');
   }
 
   private artStateText(): string {

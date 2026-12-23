@@ -36,7 +36,7 @@ export class ShopPage extends Component {
     this.content = makeNode(root, 'shop-content', 720, 900, 0, 60);
     this.render();
 
-    makeLabel(root, '通关 +10 金币，重复挑战 +2 金币', 22, COLORS.muted, 0, -360);
+    makeLabel(root, '金币来源：首通 20/30/40，重玩通关固定 10', 22, COLORS.muted, 0, -360);
     makeButton(root, '返回首页', 300, 76, 0, -500, () => {
       Feedback.tap();
       director.loadScene(SceneRoutes.home);
@@ -78,7 +78,7 @@ export class ShopPage extends Component {
     const ctx = GameContext.instance;
     const result = purchaseItem(ctx.saveData, item.id);
     if (!result.ok) {
-      this.flash(result.reason === 'not_enough_coins' ? `金币不足，还差 ${item.price - ctx.saveData.coins}` : '商品不存在');
+      this.flash(result.reason === 'not_enough_coins' ? `金币不足，还差 ${item.price - ctx.saveData.coins}` : result.reason === 'item_full' ? '该道具已达上限 99' : '商品不存在');
       return;
     }
     await ctx.replaceSave(result.save);

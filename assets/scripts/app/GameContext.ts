@@ -1,21 +1,28 @@
 /**
- * 应用级上下文：平台适配、存档、埋点、局内临时状态。
+ * 应用级上下文：平台适配、存档、局内状态与结算数据。
  * 页面只从这里拿依赖，避免各自直接 new 平台实现。
+ *
+ * 首版零采集零上报：analytics 使用 NoopAnalytics，接口保留但不启用。
  */
 import { createPlatform } from '../generated/platform/index';
 import type { PlatformAdapter } from '../generated/platform/index';
 import {
-  BufferedAnalytics,
-  MemoryAnalytics,
+  NoopAnalytics,
   SAVE_KEY,
+  StackGame,
+  clearItemRewardCount,
   completeLevel,
   createDefaultSave,
   emptyRunAdUsage,
   parseSave,
+  recordAdUse,
+  starsForClear,
 } from '../generated/core/index';
 import type {
   Analytics,
+  ItemKind,
   LevelConfig,
+  RewardPlacement,
   RunAdUsage,
   SaveDataV1,
 } from '../generated/core/index';
@@ -26,7 +33,13 @@ export interface LevelResultData {
   readonly won: boolean;
   readonly moves: number;
   readonly coinsEarned: number;
+  readonly stars: number;
+  readonly itemReward: number;
 }
+
+/** 首版最低环境：微信 8.0.0 / 基础库 2.19.0（低于阈值只禁用广告，游戏可玩） */
+const MIN_WECHAT_VERSION = '8.0.0';
+const MIN_SDK_VERSION = '2.19.0';
 
 export function todayKey(): string {
   const now = new Date();
@@ -46,27 +59,46 @@ export class GameContext {
   }
 
   readonly platform: PlatformAdapter;
-  readonly analytics: Analytics;
-  readonly memoryAnalytics = new MemoryAnalytics();
+  readonly analytics: Analytics = new NoopAnalytics();
 
   saveData: SaveDataV1 = createDefaultSave(todayKey());
   currentLevelIndex = 1;
   currentLevel: LevelConfig | null = null;
   lastResult: LevelResultData | null = null;
   runAds: RunAdUsage = emptyRunAdUsage();
+  /** 当前对局实例：失败后进结算页仍保留，复活时复用并回到局内 */
+  game: StackGame | null = null;
+  /** 广告环境是否可用（版本过低或平台不支持时为 false，走金币降级） */
+  adSupported = true;
+  /** 复活后回到局内时置 true，GamePage 据此复用未完成的对局 */
+  resumeRequested = false;
+  /** 本局是否已经用过复活（广告或金币降级都算） */
+  runRevived = false;
 
   private constructor() {
     this.platform = createPlatform();
-    this.analytics = new BufferedAnalytics(this.memoryAnalytics, 20);
   }
 
   get today(): string {
     return todayKey();
   }
 
+  /** 供 evaluateAd / normalizeDaily 使用的每日计数视图 */
+  get dailyAds(): { date: string; usedToday: number } {
+    return { date: this.saveData.adDailyDate, usedToday: this.saveData.adDailyCount };
+  }
+
   async boot(): Promise<void> {
     const raw = await this.platform.storage.get<unknown>(SAVE_KEY);
     this.saveData = parseSave(raw, this.today);
+    try {
+      const info = await this.platform.getSystemInfo();
+      this.adSupported =
+        this.platform.name === 'mock' ||
+        (versionAtLeast(info.appVersion, MIN_WECHAT_VERSION) && versionAtLeast(info.sdkVersion, MIN_SDK_VERSION));
+    } catch {
+      this.adSupported = false;
+    }
     this.analytics.track('app_launch', { platform: this.platform.name });
   }
 
@@ -75,7 +107,7 @@ export class GameContext {
     this.analytics.track('save_write', { level: this.saveData.unlockedLevel });
   }
 
-  /** 页面进入埋点：八个页面统一从这里上报，便于核对漏斗 */
+  /** 页面进入埋点：首版 Noop，不会上报 */
   enterPage(page: string, props: Record<string, string | number | boolean> = {}): void {
     this.analytics.track('page_enter', { page, ...props });
   }
@@ -86,26 +118,115 @@ export class GameContext {
     await this.persist();
   }
 
-  resetRunAds(): void {
+  /** 开始新的一局（重试 / 下一关 / 首次进入都走这里） */
+  startRun(level: LevelConfig, levelIndex: number): void {
+    this.currentLevel = level;
+    this.currentLevelIndex = levelIndex;
+    this.game = new StackGame(level);
     this.runAds = emptyRunAdUsage();
+    this.resumeRequested = false;
+    this.runRevived = false;
+  }
+
+  /** 失败：记录结算数据，对局实例保留给复活使用 */
+  failRun(level: LevelConfig, levelIndex: number, moves: number): void {
+    this.lastResult = {
+      levelIndex,
+      levelId: level.id,
+      won: false,
+      moves,
+      coinsEarned: 0,
+      stars: 0,
+      itemReward: 0,
+    };
+  }
+
+  /** 复活并标记回到局内；返回是否成功 */
+  reviveRun(): boolean {
+    if (!this.game || this.game.status !== 'lost') {
+      return false;
+    }
+    const revived = this.game.revive(3);
+    if (revived.ok) {
+      this.resumeRequested = true;
+      this.runRevived = true;
+    }
+    return revived.ok;
   }
 
   async finishLevel(level: LevelConfig, levelIndex: number, moves: number): Promise<number> {
     const before = this.saveData.coins;
+    const previous = this.saveData.levels[level.id];
+    const firstClear = !previous || !previous.cleared;
+    const stars = starsForClear(level.blocks.length, moves);
     this.saveData = completeLevel(this.saveData, {
       levelId: level.id,
       levelIndex,
       moves,
       today: this.today,
+      blockCount: level.blocks.length,
+      starRating: stars,
     });
     await this.persist();
+    const coinsEarned = this.saveData.coins - before;
     this.lastResult = {
       levelIndex,
       levelId: level.id,
       won: true,
       moves,
-      coinsEarned: this.saveData.coins - before,
+      coinsEarned,
+      stars: Math.max(previous?.stars ?? 0, stars),
+      itemReward: clearItemRewardCount({ stars, levelIndex, firstClear }),
     };
-    return this.saveData.coins - before;
+    return coinsEarned;
   }
+
+  /** 记录一次广告使用（仅完整观看后调用），写入单局与每日计数 */
+  recordAd(kind: RewardPlacement): void {
+    const recorded = recordAdUse(kind, this.runAds, this.dailyAds, this.today);
+    this.runAds = recorded.run;
+    this.saveData = {
+      ...this.saveData,
+      adDailyDate: recorded.daily.date,
+      adDailyCount: recorded.daily.usedToday,
+      adTotalUsed: this.saveData.adTotalUsed + 1,
+    };
+    void this.persist();
+    this.analytics.track('ad_result', { placement: kind, total: this.runAds.total });
+  }
+
+  /** 金币降级消费：不足时返回 false，且不落盘 */
+  async spendCoins(amount: number): Promise<boolean> {
+    if (this.saveData.coins < amount) {
+      return false;
+    }
+    await this.replaceSave({ ...this.saveData, coins: this.saveData.coins - amount });
+    return true;
+  }
+
+  async consumeItem(item: ItemKind): Promise<boolean> {
+    const count = this.saveData.items[item];
+    if (count <= 0) {
+      return false;
+    }
+    await this.replaceSave({ ...this.saveData, items: { ...this.saveData.items, [item]: count - 1 } });
+    return true;
+  }
+}
+
+/** 语义化版本比较：a >= b 返回 true */
+export function versionAtLeast(a: string, b: string): boolean {
+  if (!a || !b) {
+    return false;
+  }
+  const left = a.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const right = b.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const l = left[i] ?? 0;
+    const r = right[i] ?? 0;
+    if (l !== r) {
+      return l > r;
+    }
+  }
+  return true;
 }

@@ -1,9 +1,12 @@
 /**
  * 金币商店：用通关累计的金币购买局内道具，局内可替代激励视频使用。
  *
- * 纯 TS，无引擎/平台依赖；扣款与库存都写进本地存档，便于单测与埋点对比。
+ * 价格与道具口径见《玩法规格补充说明 v1.0》Q-07：
+ * 撤回 60 / 洗牌 80 / 移出 100；扣币与发货在同一纯函数内完成，保证原子性。
  */
-import type { ItemInventory, ItemKind, SaveDataV1 } from './save';
+import type { SaveDataV1 } from './save';
+import type { ItemKind } from './save';
+import { MAX_ITEM_COUNT } from './economy';
 
 export interface ShopItem {
   readonly id: string;
@@ -16,12 +19,12 @@ export interface ShopItem {
 }
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  { id: 'revive_ticket', name: '复活券', desc: '失败时免广告复活，清掉 3 格', price: 80, item: 'revive' },
-  { id: 'shuffle_ticket', name: '洗牌券', desc: '局内免广告重排剩余图案', price: 50, item: 'shuffle' },
-  { id: 'slots_ticket', name: '槽位券', desc: '局内免广告临时 +3 槽位', price: 60, item: 'slots' },
+  { id: 'undo_pack', name: '撤回', desc: '把最近一次入槽的方块放回原位', price: 60, item: 'undo' },
+  { id: 'shuffle_pack', name: '洗牌', desc: '重排场上剩余方块的图案', price: 80, item: 'shuffle' },
+  { id: 'remove_pack', name: '移出', desc: '移出收纳槽最早入槽的 1 个方块', price: 100, item: 'remove' },
 ];
 
-export type ShopRejectReason = 'unknown_item' | 'not_enough_coins';
+export type ShopRejectReason = 'unknown_item' | 'not_enough_coins' | 'item_full';
 
 export interface PurchaseResult {
   readonly ok: boolean;
@@ -48,13 +51,16 @@ export function purchaseItem(save: SaveDataV1, id: string): PurchaseResult {
   if (save.coins < item.price) {
     return { ok: false, reason: 'not_enough_coins', save, item };
   }
-  const inventory: ItemInventory = {
-    ...save.items,
-    [item.item]: save.items[item.item] + 1,
-  };
+  if (save.items[item.item] >= MAX_ITEM_COUNT) {
+    return { ok: false, reason: 'item_full', save, item };
+  }
   return {
     ok: true,
-    save: { ...save, coins: save.coins - item.price, items: inventory },
+    save: {
+      ...save,
+      coins: save.coins - item.price,
+      items: { ...save.items, [item.item]: save.items[item.item] + 1 },
+    },
     item,
     spent: item.price,
   };

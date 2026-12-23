@@ -1,14 +1,6 @@
-import { _decorator, Component, JsonAsset, Label, Node, UIOpacity, director, resources, tween, Vec3 } from 'cc';
-import {
-  DEFAULT_AD_RULES,
-  StackGame,
-  consumeItem,
-  evaluateAd,
-  itemCount,
-  recordAdUse,
-  resolveRewardedPlayback,
-} from '../generated/core/index';
-import type { ClickResult, GameEvent, ItemKind, LevelConfig, RewardPlacement, TraySlot } from '../generated/core/index';
+import { _decorator, Component, Graphics, JsonAsset, Label, Node, UIOpacity, director, resources, tween, Vec3 } from 'cc';
+import { DEFAULT_AD_RULES, degradeCost, evaluateAd, itemCount } from '../generated/core/index';
+import type { ClickResult, GameEvent, LevelConfig, RewardPlacement, StackGame, TraySlot } from '../generated/core/index';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
 import { SceneRoutes } from '../app/SceneRoutes';
@@ -30,21 +22,29 @@ const { ccclass } = _decorator;
 const BOARD_SIZE = 84;
 const BOARD_STEP = 92;
 const TRAY_Y = -430;
+const BOOST_Y = -528;
+const TOOL_Y = -608;
 
 /**
- * 局内页：分层棋盘 + 7 格收纳槽 + 三消。
- * 点击当帧先调用 StackGame.click() 完成规则结算，再按返回事件播放动画；
- * 复活/增益优先消耗商店道具，没有道具再走激励视频（无填充时保底发放）。
+ * 局内页：分层棋盘 + 7 格收纳槽（+3 后 10 格）+ 三消。
+ *
+ * - 点击当帧先调用 StackGame.click() 完成规则结算，返回事件只驱动动画；
+ * - 判定顺序由 core 固定为「三消 → 清场通关 → 失败」，页面不重复判断；
+ * - 失败后进结算页（一页两态），复活由结算页发起并回到本页继续；
+ * - 首次进入第 1 关播放三步不阻断新手引导。
  */
 @ccclass('GamePage')
 export class GamePage extends Component {
   private game: StackGame | null = null;
   private level: LevelConfig | null = null;
+  private levelIndex = 1;
   private blockNodes = new Map<string, Node>();
   private trayLayer: Node | null = null;
   private boostLayer: Node | null = null;
+  private toolLayer: Node | null = null;
   private hud: Label | null = null;
-  private overlay: Node | null = null;
+  private tutorialLayer: Node | null = null;
+  private tutorialStep = 0;
   private lastTray: readonly TraySlot[] = [];
   private busy = false;
 
@@ -57,61 +57,90 @@ export class GamePage extends Component {
     makeBackground(root);
     preloadMatchFx();
     const ctx = GameContext.instance;
-    ctx.enterPage('game');
+
+    if (ctx.resumeRequested && ctx.game && ctx.currentLevel) {
+      ctx.resumeRequested = false;
+      this.level = ctx.currentLevel;
+      this.levelIndex = ctx.currentLevelIndex;
+      this.game = ctx.game;
+      this.begin();
+      return;
+    }
+
     const path = `configs/levels/level-${String(ctx.currentLevelIndex).padStart(3, '0')}`;
     resources.load(path, JsonAsset, (err, asset) => {
       if (err || !asset) {
         makeLabel(root, '关卡配置加载失败，请先执行 npm run sync', 26, COLORS.danger, 0, 0);
         return;
       }
-      this.level = asset.json as LevelConfig;
-      this.begin(this.level);
+      const level = asset.json as LevelConfig;
+      ctx.startRun(level, ctx.currentLevelIndex);
+      this.level = level;
+      this.levelIndex = ctx.currentLevelIndex;
+      this.game = ctx.game;
+      this.begin();
     });
   }
 
-  private begin(level: LevelConfig): void {
+  private begin(): void {
     const ctx = GameContext.instance;
     const root = canvasRoot();
-    ctx.currentLevel = level;
-    ctx.resetRunAds();
-    this.game = new StackGame(level);
+    if (!this.game || !this.level) {
+      return;
+    }
     ctx.analytics.track('level_start', {
-      level: ctx.currentLevelIndex,
-      blocks: level.blocks.length,
-      patterns: level.patternCount,
+      level: this.levelIndex,
+      blocks: this.level.blocks.length,
+      patterns: this.level.patternCount,
     });
 
-    makeButton(root, '返回', 110, 56, -290, 590, () => director.loadScene(SceneRoutes.home), COLORS.muted);
+    makeButton(root, '返回', 110, 56, -290, 590, () => this.leaveToHome(), COLORS.muted);
     makeButton(root, '广告', 96, 52, 292, 590, () => director.loadScene(SceneRoutes.adReward), COLORS.muted);
-    makeLabel(root, level.name, 34, COLORS.primaryDark, 0, 590);
+    makeLabel(root, this.level.name, 34, COLORS.primaryDark, 0, 590);
     this.hud = makeLabel(root, '', 24, COLORS.text, 0, 540);
 
-    this.buildBoard(root, level);
+    this.buildBoard(root);
     this.trayLayer = makeNode(root, 'tray', 720, 150, 0, TRAY_Y);
-    this.boostLayer = makeNode(root, 'boosts', 720, 120, 0, -540);
+    this.boostLayer = makeNode(root, 'boosts', 720, 120, 0, BOOST_Y);
+    this.toolLayer = makeNode(root, 'tools', 720, 80, 0, TOOL_Y);
     this.lastTray = [];
     this.refreshHud();
     this.renderTray(false);
     this.renderBoosts();
+    this.renderTools();
+    this.startTutorialIfNeeded();
   }
 
-  private buildBoard(root: Node, level: LevelConfig): void {
-    const originX = -((level.cols - 1) * BOARD_STEP) / 2;
-    const originY = ((level.rows - 1) * BOARD_STEP) / 2;
-    const blocks = [...level.blocks].sort((a, b) => a.layer - b.layer);
+  private leaveToHome(): void {
+    Feedback.tap();
+    director.loadScene(SceneRoutes.home);
+  }
+
+  /** 只重建未取走的方块（复活/洗牌后重绘也走这里） */
+  private buildBoard(root: Node): void {
+    if (!this.level || !this.game) {
+      return;
+    }
+    const originX = -((this.level.cols - 1) * BOARD_STEP) / 2;
+    const originY = ((this.level.rows - 1) * BOARD_STEP) / 2;
+    const blocks = [...this.level.blocks].sort((a, b) => a.layer - b.layer);
 
     for (const block of blocks) {
+      const pattern = this.game.patternOf(block.id);
+      if (pattern === null) {
+        continue;
+      }
       const x = originX + block.col * BOARD_STEP + block.layer * 18;
       const y = originY - block.row * BOARD_STEP + block.layer * 18 + 150;
       const node = makeNode(root, block.id, BOARD_SIZE, BOARD_SIZE, x, y);
-      renderPattern(node, block.pattern, BOARD_SIZE);
+      renderPattern(node, pattern, BOARD_SIZE);
       node.on(Node.EventType.TOUCH_END, () => this.onBlockTap(block.id), node);
       this.blockNodes.set(block.id, node);
     }
   }
 
   private onBlockTap(blockId: string): void {
-    if (!this.game || !this.level || this.overlay || this.busy) {
+    if (!this.game || this.busy) {
       return;
     }
     const before = this.game.tray.slice();
@@ -130,12 +159,13 @@ export class GamePage extends Component {
     this.scheduleOnce(() => {
       this.renderTray(!matched);
       this.busy = false;
+      this.advanceTutorial(result);
     }, matched ? 0.24 : 0.12);
 
     if (this.game.status === 'won') {
-      this.scheduleOnce(() => void this.handleWin(), 0.7);
+      this.scheduleOnce(() => void this.handleWin(), 0.75);
     } else if (this.game.status === 'lost') {
-      this.scheduleOnce(() => this.showFailOverlay(), 0.6);
+      this.scheduleOnce(() => this.handleLose(), 0.6);
     }
   }
 
@@ -148,13 +178,11 @@ export class GamePage extends Component {
         Feedback.play('match');
         Feedback.vibrate();
         this.playMatchBurst(event.blockIds);
-      } else if (event.type === 'revive') {
-        Feedback.play('win');
       }
     }
   }
 
-  /** 消除：在旧槽位位置放大淡出一个图案残影 */
+  /** 消除：优先播正式帧特效，缺素材时回退图案残影 */
   private playMatchBurst(blockIds: readonly string[]): void {
     if (!this.trayLayer) {
       return;
@@ -206,7 +234,6 @@ export class GamePage extends Component {
     return this.trayStartX + index * this.trayStep;
   }
 
-  /** animate=true 时新入槽图案做一次弹入；消除后重建则不弹 */
   private renderTray(animate: boolean): void {
     if (!this.game || !this.trayLayer) {
       return;
@@ -226,9 +253,8 @@ export class GamePage extends Component {
       }
       const holder = makeNode(this.trayLayer, `slot-pattern-${i}`, this.traySlotSize, this.traySlotSize, x, 0);
       renderPattern(holder, slot.pattern, this.traySlotSize * 0.82, 'slot');
-      const previous = this.lastTray[i];
-      const isNew = !previous || previous.pattern !== slot.pattern || previous.blockId !== slot.blockId;
-      if (animate && isNew) {
+      const previous = this.lastTray.find((item) => item.blockId === slot.blockId);
+      if (animate && !previous) {
         holder.setScale(0.5, 0.5, 1);
         tween(holder).to(0.14, { scale: new Vec3(1, 1, 1) }).start();
       }
@@ -237,39 +263,135 @@ export class GamePage extends Component {
   }
 
   private renderBoosts(): void {
-    if (!this.boostLayer) {
+    if (!this.boostLayer || !this.game) {
       return;
     }
     clearChildren(this.boostLayer);
     const ctx = GameContext.instance;
-    const boostLeft = Math.max(0, DEFAULT_AD_RULES.boostPerRun - ctx.runAds.boost);
-    const canAd = boostLeft > 0 && ctx.runAds.total < DEFAULT_AD_RULES.totalPerRun;
-
+    const decision = evaluateAd('boost_shuffle', ctx.runAds, ctx.dailyAds, ctx.today);
+    const left = Math.max(0, DEFAULT_AD_RULES.boostPerRun - ctx.runAds.boost);
+    const exhausted = decision.reason === 'run_total_limit' || decision.reason === 'placement_limit';
+    const dailyOut = decision.reason === 'daily_limit';
+    const canAd = ctx.adSupported && decision.allowed;
+    const shuffleCost = degradeCost('boost_shuffle');
+    const slotsCost = degradeCost('boost_slots');
     const shuffleTickets = itemCount(ctx.saveData, 'shuffle');
-    const slotTickets = itemCount(ctx.saveData, 'slots');
 
+    let shuffleLabel: string;
+    let shuffleEnabled: boolean;
+    if (shuffleTickets > 0) {
+      shuffleLabel = `洗牌券 ×${shuffleTickets}`;
+      shuffleEnabled = true;
+    } else if (canAd) {
+      shuffleLabel = `洗牌广告 (${left}/2)`;
+      shuffleEnabled = true;
+    } else if (exhausted || dailyOut) {
+      shuffleLabel = dailyOut ? '今日广告次数已用完' : '本局次数已用完';
+      shuffleEnabled = false;
+    } else {
+      shuffleLabel = `洗牌 ${shuffleCost} 金币`;
+      shuffleEnabled = ctx.saveData.coins >= shuffleCost;
+    }
     makeButton(
       this.boostLayer,
-      shuffleTickets > 0 ? `洗牌券 ×${shuffleTickets}` : `洗牌广告 (${boostLeft})`,
-      250,
-      68,
-      -140,
+      shuffleLabel,
+      270,
+      64,
+      -145,
       0,
       () => void this.useBoost('boost_shuffle'),
       shuffleTickets > 0 ? COLORS.primary : COLORS.primaryDark,
-      shuffleTickets > 0 || canAd,
+      shuffleEnabled,
     );
-    makeButton(
-      this.boostLayer,
-      slotTickets > 0 ? `槽位券 ×${slotTickets}` : `+3 槽位 (${boostLeft})`,
-      250,
-      68,
-      140,
-      0,
-      () => void this.useBoost('boost_slots'),
-      slotTickets > 0 ? COLORS.primary : COLORS.primaryDark,
-      slotTickets > 0 || canAd,
-    );
+
+    if (!this.game.slotBoostApplied) {
+      let slotsLabel: string;
+      let slotsEnabled: boolean;
+      if (canAd) {
+        slotsLabel = `+3 槽位 (${left}/2)`;
+        slotsEnabled = true;
+      } else if (exhausted || dailyOut) {
+        slotsLabel = '增益次数已用完';
+        slotsEnabled = false;
+      } else {
+        slotsLabel = `+3 槽位 ${slotsCost} 金币`;
+        slotsEnabled = ctx.saveData.coins >= slotsCost;
+      }
+      makeButton(this.boostLayer, slotsLabel, 270, 64, 145, 0, () => void this.useBoost('boost_slots'), COLORS.primaryDark, slotsEnabled);
+      makeLabel(this.boostLayer, `本局增益剩余 ${left}/2（洗牌与 +3 槽共享，+3 本局只生效 1 次）`, 18, COLORS.muted, 0, -42, 660);
+    } else {
+      makeLabel(this.boostLayer, '槽位上限已提升至 10 格（本局有效，不可叠加）', 20, COLORS.muted, 0, 0, 660);
+    }
+  }
+
+  private renderTools(): void {
+    if (!this.toolLayer) {
+      return;
+    }
+    clearChildren(this.toolLayer);
+    const ctx = GameContext.instance;
+    makeButton(this.toolLayer, `撤回 ×${itemCount(ctx.saveData, 'undo')}`, 200, 56, -110, 0, () => void this.useItem('undo'), COLORS.primaryDark, itemCount(ctx.saveData, 'undo') > 0);
+    makeButton(this.toolLayer, `移出 ×${itemCount(ctx.saveData, 'remove')}`, 200, 56, 110, 0, () => void this.useItem('remove'), COLORS.primaryDark, itemCount(ctx.saveData, 'remove') > 0);
+  }
+
+  private async useItem(item: 'undo' | 'remove'): Promise<void> {
+    if (!this.game || this.game.status !== 'playing') {
+      return;
+    }
+    if (item === 'undo') {
+      if (this.game.tray.length === 0) {
+        this.flash('槽内没有可撤回的方块');
+        return;
+      }
+      const undone = this.game.undoLastPick();
+      if (!undone.ok) {
+        return;
+      }
+      await GameContext.instance.consumeItem('undo');
+      // 放回棋盘：重新补一个可点节点
+      if (this.level && undone.blockId) {
+        this.restoreBlockNode(undone.blockId);
+      }
+      this.flash('已撤回');
+    } else {
+      if (this.game.tray.length === 0) {
+        this.flash('槽内没有可移出的方块');
+        return;
+      }
+      const removed = this.game.removeFromTray();
+      if (!removed.ok) {
+        return;
+      }
+      await GameContext.instance.consumeItem('remove');
+      this.flash('已移出 1 格');
+    }
+    GameContext.instance.analytics.track('item_use', { item });
+    this.refreshHud();
+    this.renderTray(false);
+    this.renderTools();
+  }
+
+  private restoreBlockNode(blockId: string): void {
+    if (!this.level || !this.game) {
+      return;
+    }
+    const block = this.level.blocks.find((item) => item.id === blockId);
+    const pattern = this.game.patternOf(blockId);
+    if (!block || pattern === null) {
+      return;
+    }
+    const existing = this.blockNodes.get(blockId);
+    if (existing) {
+      existing.destroy();
+    }
+    const originX = -((this.level.cols - 1) * BOARD_STEP) / 2;
+    const originY = ((this.level.rows - 1) * BOARD_STEP) / 2;
+    const x = originX + block.col * BOARD_STEP + block.layer * 18;
+    const y = originY - block.row * BOARD_STEP + block.layer * 18 + 150;
+    const node = makeNode(canvasRoot(), blockId, BOARD_SIZE, BOARD_SIZE, x, y);
+    renderPattern(node, pattern, BOARD_SIZE);
+    node.on(Node.EventType.TOUCH_END, () => this.onBlockTap(blockId), node);
+    this.blockNodes.set(blockId, node);
   }
 
   private async useBoost(kind: RewardPlacement): Promise<void> {
@@ -277,49 +399,69 @@ export class GamePage extends Component {
     if (!this.game || this.game.status !== 'playing') {
       return;
     }
-    const item: ItemKind = kind === 'boost_shuffle' ? 'shuffle' : 'slots';
-    if (itemCount(ctx.saveData, item) > 0) {
-      const consumed = consumeItem(ctx.saveData, item);
-      if (consumed.ok) {
-        await ctx.replaceSave(consumed.save);
-        ctx.analytics.track('item_use', { item, placement: kind, left: itemCount(consumed.save, item) });
+    if (kind === 'boost_shuffle' && itemCount(ctx.saveData, 'shuffle') > 0) {
+      if (!(await ctx.consumeItem('shuffle'))) {
+        return;
+      }
+      ctx.analytics.track('item_use', { item: 'shuffle' });
+      this.applyBoost(kind);
+      this.flash('使用洗牌券');
+      return;
+    }
+    if (kind === 'boost_slots' && this.game.slotBoostApplied) {
+      this.flash('本局槽位上限已是 10 格');
+      return;
+    }
+
+    const decision = evaluateAd(kind, ctx.runAds, ctx.dailyAds, ctx.today);
+    if (decision.reason === 'daily_limit') {
+      this.flash('今日广告次数已用完');
+      return;
+    }
+    if (decision.reason === 'run_total_limit' || decision.reason === 'placement_limit') {
+      this.flash('本局次数已用完');
+      return;
+    }
+    if (ctx.adSupported && decision.allowed) {
+      const filled = await this.playRewarded(kind);
+      if (filled) {
+        ctx.recordAd(kind);
         this.applyBoost(kind);
-        this.flash(item === 'shuffle' ? '使用洗牌券' : '使用槽位券 +3');
+        this.flash(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
         return;
       }
     }
+    await this.degradeBoost(kind);
+  }
 
-    const decision = evaluateAd(kind, ctx.runAds, ctx.saveData.ads, ctx.today);
-    if (!decision.allowed) {
-      this.flash(decision.reason === 'daily_limit' ? '今日广告次数已用完' : '本局广告次数已用完');
+  /** 广告不可用：金币降级（增益 30），不足则提示 */
+  private async degradeBoost(kind: RewardPlacement): Promise<void> {
+    const ctx = GameContext.instance;
+    const cost = degradeCost(kind);
+    if (ctx.saveData.coins < cost) {
+      this.flash('广告暂不可用，金币不足');
       return;
     }
-    ctx.analytics.track('ad_request', { placement: kind, from: 'game' });
-    const filled = await this.playRewarded(kind);
-    resolveRewardedPlayback(filled);
-    this.recordAd(kind);
-    if (!filled) {
-      ctx.analytics.track('ad_fallback', { placement: kind });
+    if (!(await ctx.spendCoins(cost))) {
+      return;
     }
     this.applyBoost(kind);
-    this.flash(filled ? (item === 'shuffle' ? '已洗牌' : '槽位 +3') : '广告未填充，已保底发放');
+    this.flash(`花费 ${cost} 金币`);
   }
 
   private applyBoost(kind: RewardPlacement): void {
-    const ctx = GameContext.instance;
     if (kind === 'boost_shuffle') {
       this.game?.shufflePatterns();
     } else {
       this.game?.addSlots(3);
     }
-    ctx.analytics.track('boost', { placement: kind });
     this.redrawBoardPatterns();
     this.refreshHud();
     this.renderTray(false);
     this.renderBoosts();
+    this.renderTools();
   }
 
-  /** 洗牌后重绘棋盘剩余方块的图案 */
   private redrawBoardPatterns(): void {
     if (!this.game) {
       return;
@@ -332,109 +474,15 @@ export class GamePage extends Component {
     }
   }
 
-  private showFailOverlay(): void {
-    if (!this.game || this.overlay) {
-      return;
-    }
-    const ctx = GameContext.instance;
-    ctx.analytics.track('level_fail', { level: ctx.currentLevelIndex, moves: this.game.moves });
-    Feedback.play('fail');
-    Feedback.vibrate();
-
-    const root = canvasRoot();
-    const layer = makeRect(root, 'fail-overlay', 720, 1280, 0, 0, COLORS.overlay);
-    const panel = makeRect(layer, 'fail-panel', 580, 470, 0, 0, COLORS.card, 24);
-    panel.setScale(0.85, 0.85, 1);
-    tween(panel).to(0.16, { scale: new Vec3(1, 1, 1) }).start();
-
-    makeLabel(panel, '收纳槽满了', 38, COLORS.danger, 0, 165);
-    makeLabel(panel, `本局共 ${this.game.moves} 步`, 26, COLORS.muted, 0, 112);
-
-    const reviveTickets = itemCount(ctx.saveData, 'revive');
-    const decision = evaluateAd('revive', ctx.runAds, ctx.saveData.ads, ctx.today);
-
-    if (reviveTickets > 0) {
-      makeButton(panel, `用复活券复活 ×${reviveTickets}`, 440, 78, 0, 34, () => void this.reviveByItem(layer));
-      if (decision.allowed) {
-        makeButton(panel, '看广告复活（清 3 格）', 400, 62, 0, -48, () => void this.reviveByAd(layer), COLORS.primaryDark);
-      }
-    } else if (decision.allowed) {
-      makeButton(panel, '看广告复活（清 3 格）', 440, 78, 0, 34, () => void this.reviveByAd(layer));
-    } else {
-      makeLabel(panel, decision.reason === 'daily_limit' ? '今日广告次数已用完' : '本局复活次数已用完', 24, COLORS.muted, 0, 34);
-    }
-
-    makeButton(panel, '放弃并结算', 360, 72, 0, -150, () => this.giveUp(), COLORS.muted);
-    this.overlay = layer;
-  }
-
-  private async reviveByItem(layer: Node): Promise<void> {
-    const ctx = GameContext.instance;
-    if (!this.game) {
-      return;
-    }
-    const consumed = consumeItem(ctx.saveData, 'revive');
-    if (!consumed.ok) {
-      return;
-    }
-    await ctx.replaceSave(consumed.save);
-    ctx.analytics.track('item_use', { item: 'revive', left: itemCount(consumed.save, 'revive') });
-    const revived = this.game.revive(3);
-    if (!revived.ok) {
-      return;
-    }
-    layer.destroy();
-    this.overlay = null;
-    this.afterRevive(true);
-  }
-
-  private async reviveByAd(layer: Node): Promise<void> {
-    const ctx = GameContext.instance;
-    const decision = evaluateAd('revive', ctx.runAds, ctx.saveData.ads, ctx.today);
-    if (!decision.allowed || !this.game) {
-      return;
-    }
-    ctx.analytics.track('ad_request', { placement: 'revive', from: 'game' });
-    const filled = await this.playRewarded('revive');
-    resolveRewardedPlayback(filled);
-    this.recordAd('revive');
-    if (!filled) {
-      ctx.analytics.track('ad_fallback', { placement: 'revive' });
-    }
-    const revived = this.game.revive(3);
-    if (!revived.ok) {
-      return;
-    }
-    layer.destroy();
-    this.overlay = null;
-    this.afterRevive(filled);
-  }
-
-  private afterRevive(fromAd: boolean): void {
-    const ctx = GameContext.instance;
-    ctx.analytics.track('revive', { via: fromAd ? 'ad' : 'item' });
-    Feedback.play('win');
-    Feedback.vibrate();
-    this.flash(fromAd ? '复活成功，清掉 3 格' : '复活券生效，清掉 3 格');
-    this.refreshHud();
-    this.renderTray(false);
-    this.renderBoosts();
-  }
-
-  private giveUp(): void {
+  private handleLose(): void {
     const ctx = GameContext.instance;
     if (!this.game || !this.level) {
       director.loadScene(SceneRoutes.home);
       return;
     }
-    ctx.analytics.track('level_giveup', { level: ctx.currentLevelIndex, moves: this.game.moves });
-    ctx.lastResult = {
-      levelIndex: ctx.currentLevelIndex,
-      levelId: this.level.id,
-      won: false,
-      moves: this.game.moves,
-      coinsEarned: 0,
-    };
+    Feedback.play('fail');
+    Feedback.vibrate();
+    ctx.failRun(this.level, this.levelIndex, this.game.moves);
     director.loadScene(SceneRoutes.result);
   }
 
@@ -444,31 +492,139 @@ export class GamePage extends Component {
       return;
     }
     Feedback.play('win');
-    ctx.analytics.track('level_win', { level: ctx.currentLevelIndex, moves: this.game.moves });
-    await ctx.finishLevel(this.level, ctx.currentLevelIndex, this.game.moves);
+    ctx.analytics.track('level_win', { level: this.levelIndex, moves: this.game.moves });
+    await ctx.finishLevel(this.level, this.levelIndex, this.game.moves);
     director.loadScene(SceneRoutes.result);
   }
 
   private async playRewarded(kind: RewardPlacement): Promise<boolean> {
     try {
-      const result = await GameContext.instance.platform.showRewardedVideo(`mock-${kind}`);
-      return result.watched;
+      // 5s 未就绪按「广告不可用」处理，交给金币降级
+      const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000));
+      const played = GameContext.instance.platform
+        .showRewardedVideo(`mock-${kind}`)
+        .then((result) => result.watched)
+        .catch(() => false);
+      return await Promise.race([played, timeout]);
     } catch {
-      // 无填充/播放失败：走保底
       return false;
     }
   }
 
-  private recordAd(kind: RewardPlacement): void {
+  // ---------------- 新手引导（P0，三步不阻断） ----------------
+
+  private startTutorialIfNeeded(): void {
     const ctx = GameContext.instance;
-    const recorded = recordAdUse(kind, ctx.runAds, ctx.saveData.ads, ctx.today);
-    ctx.runAds = recorded.run;
-    ctx.saveData = {
-      ...ctx.saveData,
-      ads: { ...recorded.daily, totalUsed: ctx.saveData.ads.totalUsed + 1 },
-    };
-    void ctx.persist();
-    ctx.analytics.track('ad_result', { placement: kind, total: ctx.runAds.total });
+    if (this.levelIndex !== 1 || ctx.saveData.tutorialDone) {
+      return;
+    }
+    this.tutorialStep = 1;
+    this.tutorialLayer = makeNode(canvasRoot(), 'tutorial', 720, 1280, 0, 0);
+    this.renderTutorial();
+    this.scheduleOnce(() => this.showTutorialSkip(), 2);
+  }
+
+  private renderTutorial(): void {
+    if (!this.tutorialLayer || !this.game) {
+      return;
+    }
+    clearChildren(this.tutorialLayer);
+    if (this.tutorialStep === 0) {
+      return;
+    }
+    const targets = this.tutorialTargets();
+    for (const id of targets) {
+      const node = this.blockNodes.get(id);
+      if (!node) {
+        continue;
+      }
+      this.drawTutorialRing(node.position.x, node.position.y);
+    }
+    const text =
+      this.tutorialStep === 1
+        ? '点亮方块，把它放进下方收纳槽'
+        : this.tutorialStep === 2
+          ? '再点两枚同图案，凑满 3 个就能消除'
+          : '收纳槽放满 7 个就结束本局';
+    makeLabel(this.tutorialLayer, text, 24, COLORS.primaryDark, 0, -330, 660);
+  }
+
+  private drawTutorialRing(x: number, y: number): void {
+    if (!this.tutorialLayer) {
+      return;
+    }
+    const ring = makeNode(this.tutorialLayer, 'tutorial-ring', 116, 116, x, y);
+    const graphics = ring.addComponent(Graphics);
+    graphics.lineWidth = 5;
+    graphics.strokeColor = COLORS.gold;
+    graphics.circle(0, 0, 56);
+    graphics.stroke();
+    tween(ring)
+      .to(0.5, { scale: new Vec3(1.08, 1.08, 1) })
+      .to(0.5, { scale: new Vec3(1, 1, 1) })
+      .start();
+  }
+
+  /** 步骤 1/2 高亮可点击方块；步骤 3 不需要高亮 */
+  private tutorialTargets(): string[] {
+    if (!this.game || this.tutorialStep >= 3) {
+      return [];
+    }
+    const clickable: string[] = [];
+    for (const [id] of this.blockNodes) {
+      if (this.game.isClickable(id)) {
+        clickable.push(id);
+      }
+    }
+    if (this.tutorialStep === 1) {
+      return clickable.slice(0, 1);
+    }
+    const pattern = this.game.tray[0]?.pattern;
+    if (pattern === undefined) {
+      return clickable.slice(0, 2);
+    }
+    return clickable.filter((id) => this.game?.patternOf(id) === pattern).slice(0, 2);
+  }
+
+  private advanceTutorial(result: ClickResult): void {
+    if (this.tutorialStep === 0 || !this.game) {
+      return;
+    }
+    const matched = result.events.some((event) => event.type === 'match');
+    if (this.tutorialStep === 1 && this.game.tray.length > 0) {
+      this.tutorialStep = 2;
+      this.renderTutorial();
+      return;
+    }
+    if (this.tutorialStep === 2 && matched) {
+      this.tutorialStep = 3;
+      this.renderTutorial();
+      this.scheduleOnce(() => this.finishTutorial(), 2);
+      return;
+    }
+    this.renderTutorial();
+  }
+
+  private showTutorialSkip(): void {
+    if (this.tutorialStep === 0 || !this.tutorialLayer) {
+      return;
+    }
+    makeButton(this.tutorialLayer, '跳过', 110, 48, 250, 470, () => this.finishTutorial(), COLORS.muted);
+  }
+
+  private finishTutorial(): void {
+    const ctx = GameContext.instance;
+    if (this.tutorialStep === 0) {
+      return;
+    }
+    this.tutorialStep = 0;
+    if (this.tutorialLayer) {
+      this.tutorialLayer.destroy();
+      this.tutorialLayer = null;
+    }
+    if (!ctx.saveData.tutorialDone) {
+      void ctx.replaceSave({ ...ctx.saveData, tutorialDone: true });
+    }
   }
 
   private flash(message: string): void {

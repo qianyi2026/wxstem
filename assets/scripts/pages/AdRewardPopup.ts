@@ -1,5 +1,5 @@
 import { _decorator, Component, Label, director } from 'cc';
-import { DEFAULT_AD_RULES, normalizeDaily } from '../generated/core/index';
+import { DEFAULT_AD_RULES, DEGRADE_COSTS, normalizeDaily } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
@@ -20,12 +20,12 @@ export class AdRewardPopup extends Component {
     const ctx = GameContext.instance;
     ctx.enterPage('ad_reward');
     const root = canvasRoot();
-    makeBackground(root, COLORS.bg);
-    makeLabel(root, '广告复活 / 增益', 44, COLORS.primaryDark, 0, 520);
-    makeLabel(root, '激励视频点位与频控说明', 24, COLORS.muted, 0, 470);
+    makeBackground(root, COLORS.overlay);
+    makeLabel(root, '广告弹窗', 44, COLORS.white, 0, 520);
+    makeLabel(root, '激励视频点位与频控说明（遮罩层）', 24, COLORS.white, 0, 470);
 
     const panel = makeRect(root, 'ad-panel', 620, 620, 0, 100, COLORS.card, 24);
-    const daily = normalizeDaily(ctx.saveData.ads, ctx.today);
+    const daily = normalizeDaily(ctx.dailyAds, ctx.today);
     const dailyLeft = Math.max(0, DEFAULT_AD_RULES.dailyLimit - daily.usedToday);
 
     makeLabel(panel, '失败复活', 28, COLORS.primaryDark, -190, 170, 220);
@@ -42,7 +42,7 @@ export class AdRewardPopup extends Component {
       560,
     );
     makeLabel(panel, `今日剩余广告：${dailyLeft} / ${DEFAULT_AD_RULES.dailyLimit}`, 20, COLORS.muted, 0, -20, 560);
-    makeLabel(panel, '无填充时保底发放权益，保证玩家始终有出口', 20, COLORS.muted, 0, -60, 560);
+    makeLabel(panel, `广告不可用时按金币降级：复活 ${DEGRADE_COSTS.revive} / 增益 ${DEGRADE_COSTS.boost_shuffle}`, 20, COLORS.muted, 0, -60, 560);
 
     this.resultLabel = makeLabel(panel, '尚未播放', 22, COLORS.primaryDark, 0, -100, 560);
     makeButton(panel, '模拟播放激励视频', 400, 68, 0, -170, () => void this.playDemo());
@@ -55,7 +55,7 @@ export class AdRewardPopup extends Component {
       Feedback.tap();
       director.loadScene(SceneRoutes.home);
     }, COLORS.muted);
-    makeLabel(root, '当前无真实广告位 ID，播放走 Mock 适配层', 20, COLORS.muted, 0, -470);
+    makeLabel(root, '当前无真实广告位 ID，播放走 Mock 适配层；本页仅用于自测', 20, COLORS.white, 0, -470);
   }
 
   private async playDemo(): Promise<void> {
@@ -76,7 +76,7 @@ export class AdRewardPopup extends Component {
       }
     } catch {
       if (this.resultLabel) {
-        this.resultLabel.string = '无广告填充，已走保底出口';
+        this.resultLabel.string = '无广告填充，结算页会切换为金币降级出口';
       }
       ctx.analytics.track('ad_fallback', { placement: 'revive', from: 'ad_reward_page', error: true });
     } finally {

@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { validateLevels } from '../core/src/index';
+import { LEVEL_SPECS, validateLevel, validateLevels } from '../core/src/index';
 import type { LevelConfig } from '../core/src/index';
 
 const LEVELS_DIR = path.join(import.meta.dirname, '..', 'configs', 'levels');
+
+async function loadLevels(): Promise<Array<{ file: string; level: LevelConfig }>> {
+  const files = (await readdir(LEVELS_DIR)).filter((file) => file.endsWith('.json')).sort();
+  const levels: Array<{ file: string; level: LevelConfig }> = [];
+  for (const file of files) {
+    levels.push({ file, level: JSON.parse(await readFile(path.join(LEVELS_DIR, file), 'utf8')) as LevelConfig });
+  }
+  return levels;
+}
 
 test('configs/levels 提供 40 个 M2 关卡', async () => {
   const files = (await readdir(LEVELS_DIR)).filter((file) => file.endsWith('.json')).sort();
@@ -37,4 +46,44 @@ test('40 关配置全部通过校验且不含答案', async () => {
     [],
     failed.map((result) => `${result.id}: ${result.issues.map((i) => i.code).join(',')}`).join('; '),
   );
+});
+
+test('40 关参数与附录 A 对账：方块数 / 图案种类 / 遮挡率 / 层数', async () => {
+  const levels = await loadLevels();
+  assert.equal(levels.length, LEVEL_SPECS.length);
+  for (const { file, level } of levels) {
+    const spec = LEVEL_SPECS[Number(level.id.slice(1)) - 1];
+    assert.ok(spec, `${file} 找不到附录 A 参数`);
+    const metrics = validateLevel(level).metrics;
+    assert.equal(metrics.blockCount, spec.blocks, `${file} 方块数`);
+    assert.equal(metrics.patternCount, spec.patterns, `${file} 图案种类`);
+    assert.equal(metrics.layers, spec.layers, `${file} 层数`);
+    // 遮挡率按整数百分比对账，允许 ±1pp 的取整误差
+    const occlusion = Math.round(metrics.occlusionRatio * 100);
+    assert.ok(Math.abs(occlusion - spec.occlusion) <= 1, `${file} 遮挡率 ${occlusion}% 与附录 ${spec.occlusion}% 偏差过大`);
+  }
+});
+
+test('第 1 关与爽关起手保证连消', async () => {
+  const levels = await loadLevels();
+  for (const { file, level } of levels) {
+    const index = Number(level.id.slice(1));
+    if (index !== 1 && index % 5 !== 0) {
+      continue;
+    }
+    const topByCell = new Map<string, { layer: number; pattern: number }>();
+    for (const block of level.blocks) {
+      const key = `${block.row}:${block.col}`;
+      const current = topByCell.get(key);
+      if (!current || block.layer > current.layer) {
+        topByCell.set(key, { layer: block.layer, pattern: block.pattern });
+      }
+    }
+    const counts = new Map<number, number>();
+    for (const item of topByCell.values()) {
+      counts.set(item.pattern, (counts.get(item.pattern) ?? 0) + 1);
+    }
+    const hasTriple = [...counts.values()].some((count) => count >= 3);
+    assert.equal(hasTriple, true, `${file} 起手没有可点的三连`);
+  }
 });

@@ -21,7 +21,14 @@ export class BootPage extends Component {
   }
 
   private async boot(): Promise<void> {
-    await GameContext.instance.boot();
+    const ctx = GameContext.instance;
+    await ctx.boot();
+    if (!ctx.adSupported) {
+      // 基础库/微信版本过低：只禁用广告入口，游戏本身可正常玩
+      makeLabel(canvasRoot(), '请升级微信到最新版本以获得完整体验', 22, COLORS.white, 0, -170, 660);
+      this.scheduleOnce(() => director.loadScene(SceneRoutes.home), 2);
+      return;
+    }
     director.loadScene(SceneRoutes.home);
   }
 }

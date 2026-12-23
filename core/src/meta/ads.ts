@@ -1,12 +1,11 @@
 /**
- * 激励视频频控规则（纯函数，便于单测与落存档）。
+ * 激励视频频控与降级规则（纯函数，便于单测与落存档）。
  *
- * 策划口径：
- * - 复活：单局 1 次；
- * - 局内增益（洗牌 / +3 槽位）：单局 2 次；
- * - 单局激励视频总计 3 次；
- * - 每日另有总频控，写入本地存档；
- * - 无广告填充时走保底：仍然发放本次权益（source=fallback），保证玩家有出口。
+ * 口径以《玩法规格补充说明 v1.0》为准：
+ * - 复活：单局 1 次；洗牌 / +3 槽共享单局 2 次；单局总计 3 次；
+ * - 每日 20 次，按设备本地日期单调比较重置（回拨不重置，前拨视为新一天）；
+ * - 未看完广告不发奖、不计次数、不占额度；
+ * - 广告不可用（无填充/超时/SDK 未就绪）时走金币降级：复活 50、增益 30。
  */
 
 export type RewardPlacement = 'revive' | 'boost_shuffle' | 'boost_slots';
@@ -24,6 +23,13 @@ export const DEFAULT_AD_RULES: AdRules = {
   boostPerRun: 2,
   totalPerRun: 3,
   dailyLimit: 20,
+};
+
+/** 广告不可用时的金币降级价 */
+export const DEGRADE_COSTS: Readonly<Record<RewardPlacement, number>> = {
+  revive: 50,
+  boost_shuffle: 30,
+  boost_slots: 30,
 };
 
 export interface RunAdUsage {
@@ -44,9 +50,10 @@ export interface AdDecision {
   readonly reason?: AdDenyReason;
 }
 
-export type AdSource = 'ad' | 'fallback';
+export type AdSource = 'ad' | 'none';
 
 export interface AdPlaybackResult {
+  /** 只有完整看完才发奖；未看完不发、不计次 */
   readonly granted: boolean;
   readonly source: AdSource;
 }
@@ -55,12 +62,24 @@ export function emptyRunAdUsage(): RunAdUsage {
   return { revive: 0, boost: 0, total: 0 };
 }
 
+/**
+ * 每日计数归一：只有「当前日期 > 存档日期」才重置；
+ * 回拨（当前日期更早）保持原计数，避免来回改时间刷额度。
+ */
 export function normalizeDaily(daily: DailyAdUsage, today: string): DailyAdUsage {
-  return daily.date === today ? daily : { date: today, usedToday: 0 };
+  const used = clampInt(daily.usedToday, 0, DEFAULT_AD_RULES.dailyLimit);
+  if (daily.date >= today) {
+    return { date: daily.date, usedToday: used };
+  }
+  return { date: today, usedToday: 0 };
 }
 
 export function placementOf(kind: RewardPlacement): AdPlacement {
   return kind === 'revive' ? 'revive' : 'boost';
+}
+
+export function degradeCost(kind: RewardPlacement): number {
+  return DEGRADE_COSTS[kind];
 }
 
 export function evaluateAd(
@@ -101,14 +120,23 @@ export function recordAdUse(
       boost: run.boost + (placement === 'boost' ? 1 : 0),
       total: run.total + 1,
     },
-    daily: { date: daily.date, usedToday: daily.usedToday + 1 },
+    daily: { date: daily.date, usedToday: Math.min(DEFAULT_AD_RULES.dailyLimit, daily.usedToday + 1) },
   };
 }
 
-/**
- * 播放结果 -> 是否发放权益。
- * 没有填充也算发放（保底出口），但埋点侧会以 source=fallback 区分。
- */
+/** 播放结果 -> 是否发放权益；未看完不发奖，改由金币降级出口接手 */
 export function resolveRewardedPlayback(filled: boolean): AdPlaybackResult {
-  return { granted: true, source: filled ? 'ad' : 'fallback' };
+  return { granted: filled, source: filled ? 'ad' : 'none' };
+}
+
+/** 金币是否够走降级出口 */
+export function canPayDegrade(kind: RewardPlacement, coins: number): boolean {
+  return coins >= degradeCost(kind);
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) {
+    return min;
+  }
+  return Math.min(max, Math.max(min, Math.floor(value)));
 }

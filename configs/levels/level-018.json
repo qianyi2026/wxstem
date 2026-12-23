@@ -4,57 +4,57 @@
   "name": "第 18 关",
   "rows": 6,
   "cols": 6,
-  "layers": 2,
-  "patternCount": 6,
+  "layers": 3,
+  "patternCount": 7,
   "blocks": [
     {
       "id": "L018-B001",
       "layer": 0,
       "row": 4,
       "col": 0,
-      "pattern": 5
+      "pattern": 2
     },
     {
       "id": "L018-B002",
       "layer": 0,
       "row": 3,
       "col": 3,
-      "pattern": 6
+      "pattern": 1
     },
     {
       "id": "L018-B003",
       "layer": 0,
       "row": 4,
       "col": 1,
-      "pattern": 4
+      "pattern": 2
     },
     {
       "id": "L018-B004",
       "layer": 0,
       "row": 5,
       "col": 1,
-      "pattern": 2
+      "pattern": 6
     },
     {
       "id": "L018-B005",
       "layer": 0,
       "row": 0,
       "col": 5,
-      "pattern": 6
+      "pattern": 7
     },
     {
       "id": "L018-B006",
       "layer": 0,
       "row": 3,
       "col": 2,
-      "pattern": 2
+      "pattern": 6
     },
     {
       "id": "L018-B007",
       "layer": 0,
       "row": 5,
       "col": 3,
-      "pattern": 4
+      "pattern": 2
     },
     {
       "id": "L018-B008",
@@ -68,14 +68,14 @@
       "layer": 0,
       "row": 1,
       "col": 4,
-      "pattern": 3
+      "pattern": 6
     },
     {
       "id": "L018-B010",
       "layer": 0,
       "row": 2,
       "col": 2,
-      "pattern": 1
+      "pattern": 4
     },
     {
       "id": "L018-B011",
@@ -96,77 +96,77 @@
       "layer": 0,
       "row": 2,
       "col": 4,
-      "pattern": 6
+      "pattern": 5
     },
     {
       "id": "L018-B014",
       "layer": 0,
       "row": 0,
       "col": 0,
-      "pattern": 3
+      "pattern": 1
     },
     {
       "id": "L018-B015",
       "layer": 0,
       "row": 2,
       "col": 1,
-      "pattern": 4
+      "pattern": 1
     },
     {
       "id": "L018-B016",
       "layer": 0,
       "row": 1,
       "col": 1,
-      "pattern": 6
+      "pattern": 4
     },
     {
       "id": "L018-B017",
       "layer": 0,
       "row": 3,
       "col": 1,
-      "pattern": 5
+      "pattern": 2
     },
     {
       "id": "L018-B018",
       "layer": 0,
       "row": 4,
       "col": 3,
-      "pattern": 6
+      "pattern": 7
     },
     {
       "id": "L018-B019",
       "layer": 0,
       "row": 0,
       "col": 1,
-      "pattern": 1
+      "pattern": 6
     },
     {
       "id": "L018-B020",
       "layer": 0,
       "row": 4,
       "col": 4,
-      "pattern": 2
+      "pattern": 6
     },
     {
       "id": "L018-B021",
       "layer": 0,
       "row": 5,
       "col": 5,
-      "pattern": 2
+      "pattern": 5
     },
     {
       "id": "L018-B022",
       "layer": 0,
       "row": 3,
       "col": 0,
-      "pattern": 1
+      "pattern": 5
     },
     {
       "id": "L018-B023",
       "layer": 0,
       "row": 5,
       "col": 2,
-      "pattern": 6
+      "pattern": 3
     },
     {
       "id": "L018-B024",
@@ -180,28 +180,28 @@
       "layer": 0,
       "row": 1,
       "col": 5,
-      "pattern": 1
+      "pattern": 2
     },
     {
       "id": "L018-B026",
       "layer": 0,
       "row": 1,
       "col": 3,
-      "pattern": 4
+      "pattern": 2
     },
     {
       "id": "L018-B027",
       "layer": 0,
       "row": 2,
       "col": 0,
-      "pattern": 3
+      "pattern": 5
     },
     {
       "id": "L018-B028",
       "layer": 0,
       "row": 1,
       "col": 2,
-      "pattern": 3
+      "pattern": 1
     },
     {
       "id": "L018-B029",
@@ -215,261 +215,282 @@
       "layer": 0,
       "row": 3,
       "col": 5,
-      "pattern": 3
+      "pattern": 5
     },
     {
       "id": "L018-B031",
       "layer": 0,
       "row": 2,
       "col": 3,
-      "pattern": 4
+      "pattern": 3
     },
     {
       "id": "L018-B032",
       "layer": 0,
       "row": 5,
       "col": 0,
-      "pattern": 4
+      "pattern": 5
     },
     {
       "id": "L018-B033",
       "layer": 0,
       "row": 4,
       "col": 2,
-      "pattern": 5
+      "pattern": 6
     },
     {
       "id": "L018-B034",
       "layer": 0,
       "row": 5,
       "col": 4,
-      "pattern": 5
+      "pattern": 3
     },
     {
       "id": "L018-B035",
-      "layer": 0,
-      "row": 2,
-      "col": 5,
-      "pattern": 2
+      "layer": 1,
+      "row": 4,
+      "col": 1,
+      "pattern": 3
     },
     {
       "id": "L018-B036",
-      "layer": 0,
-      "row": 0,
+      "layer": 1,
+      "row": 1,
       "col": 3,
       "pattern": 4
     },
     {
       "id": "L018-B037",
       "layer": 1,
-      "row": 1,
-      "col": 4,
-      "pattern": 2
+      "row": 5,
+      "col": 2,
+      "pattern": 5
     },
     {
       "id": "L018-B038",
       "layer": 1,
-      "row": 1,
+      "row": 3,
       "col": 5,
-      "pattern": 5
+      "pattern": 1
     },
     {
       "id": "L018-B039",
       "layer": 1,
-      "row": 2,
-      "col": 4,
-      "pattern": 2
+      "row": 4,
+      "col": 2,
+      "pattern": 3
     },
     {
       "id": "L018-B040",
+      "layer": 1,
+      "row": 0,
+      "col": 0,
+      "pattern": 7
+    },
+    {
+      "id": "L018-B041",
+      "layer": 1,
+      "row": 1,
+      "col": 0,
+      "pattern": 7
+    },
+    {
+      "id": "L018-B042",
+      "layer": 1,
+      "row": 5,
+      "col": 0,
+      "pattern": 1
+    },
+    {
+      "id": "L018-B043",
+      "layer": 1,
+      "row": 2,
+      "col": 3,
+      "pattern": 1
+    },
+    {
+      "id": "L018-B044",
       "layer": 1,
       "row": 3,
       "col": 4,
       "pattern": 2
     },
     {
-      "id": "L018-B041",
-      "layer": 1,
-      "row": 2,
-      "col": 1,
-      "pattern": 2
-    },
-    {
-      "id": "L018-B042",
-      "layer": 1,
-      "row": 4,
-      "col": 1,
-      "pattern": 3
-    },
-    {
-      "id": "L018-B043",
-      "layer": 1,
-      "row": 0,
-      "col": 5,
-      "pattern": 3
-    },
-    {
-      "id": "L018-B044",
-      "layer": 1,
-      "row": 1,
-      "col": 1,
-      "pattern": 3
-    },
-    {
       "id": "L018-B045",
       "layer": 1,
-      "row": 0,
-      "col": 1,
-      "pattern": 5
+      "row": 5,
+      "col": 4,
+      "pattern": 4
     },
     {
       "id": "L018-B046",
       "layer": 1,
-      "row": 1,
-      "col": 2,
-      "pattern": 4
+      "row": 4,
+      "col": 3,
+      "pattern": 2
     },
     {
       "id": "L018-B047",
       "layer": 1,
-      "row": 4,
-      "col": 2,
-      "pattern": 1
+      "row": 5,
+      "col": 5,
+      "pattern": 3
     },
     {
       "id": "L018-B048",
       "layer": 1,
       "row": 2,
-      "col": 5,
-      "pattern": 4
+      "col": 1,
+      "pattern": 6
     },
     {
       "id": "L018-B049",
       "layer": 1,
-      "row": 0,
-      "col": 3,
-      "pattern": 2
+      "row": 1,
+      "col": 5,
+      "pattern": 6
     },
     {
       "id": "L018-B050",
       "layer": 1,
-      "row": 5,
+      "row": 0,
       "col": 5,
-      "pattern": 1
+      "pattern": 7
     },
     {
       "id": "L018-B051",
       "layer": 1,
-      "row": 5,
+      "row": 3,
       "col": 2,
-      "pattern": 5
+      "pattern": 2
     },
     {
       "id": "L018-B052",
       "layer": 1,
-      "row": 5,
+      "row": 4,
       "col": 4,
-      "pattern": 2
+      "pattern": 6
     },
     {
       "id": "L018-B053",
-      "layer": 1,
+      "layer": 2,
       "row": 2,
-      "col": 0,
+      "col": 1,
       "pattern": 5
     },
     {
       "id": "L018-B054",
-      "layer": 1,
-      "row": 3,
-      "col": 2,
-      "pattern": 3
+      "layer": 2,
+      "row": 0,
+      "col": 5,
+      "pattern": 4
     },
     {
       "id": "L018-B055",
-      "layer": 1,
+      "layer": 2,
       "row": 5,
-      "col": 3,
-      "pattern": 5
-    },
-    {
-      "id": "L018-B056",
-      "layer": 1,
-      "row": 3,
-      "col": 0,
-      "pattern": 6
-    },
-    {
-      "id": "L018-B057",
-      "layer": 1,
-      "row": 4,
-      "col": 5,
+      "col": 4,
       "pattern": 1
     },
     {
-      "id": "L018-B058",
-      "layer": 1,
-      "row": 1,
-      "col": 3,
-      "pattern": 4
+      "id": "L018-B056",
+      "layer": 2,
+      "row": 3,
+      "col": 2,
+      "pattern": 5
     },
     {
-      "id": "L018-B059",
-      "layer": 1,
+      "id": "L018-B057",
+      "layer": 2,
       "row": 2,
       "col": 3,
-      "pattern": 4
+      "pattern": 2
     },
     {
-      "id": "L018-B060",
-      "layer": 1,
-      "row": 5,
-      "col": 0,
-      "pattern": 6
-    },
-    {
-      "id": "L018-B061",
-      "layer": 1,
-      "row": 0,
-      "col": 2,
-      "pattern": 3
-    },
-    {
-      "id": "L018-B062",
-      "layer": 1,
+      "id": "L018-B058",
+      "layer": 2,
       "row": 3,
       "col": 5,
       "pattern": 2
     },
     {
-      "id": "L018-B063",
-      "layer": 1,
+      "id": "L018-B059",
+      "layer": 2,
       "row": 4,
+      "col": 4,
+      "pattern": 4
+    },
+    {
+      "id": "L018-B060",
+      "layer": 2,
+      "row": 4,
+      "col": 2,
+      "pattern": 7
+    },
+    {
+      "id": "L018-B061",
+      "layer": 2,
+      "row": 5,
+      "col": 0,
+      "pattern": 4
+    },
+    {
+      "id": "L018-B062",
+      "layer": 2,
+      "row": 5,
+      "col": 2,
+      "pattern": 4
+    },
+    {
+      "id": "L018-B063",
+      "layer": 2,
+      "row": 1,
+      "col": 5,
+      "pattern": 7
+    },
+    {
+      "id": "L018-B064",
+      "layer": 2,
+      "row": 4,
+      "col": 1,
+      "pattern": 2
+    },
+    {
+      "id": "L018-B065",
+      "layer": 2,
+      "row": 0,
       "col": 0,
       "pattern": 3
     },
     {
-      "id": "L018-B064",
-      "layer": 1,
+      "id": "L018-B066",
+      "layer": 2,
       "row": 4,
       "col": 3,
-      "pattern": 6
+      "pattern": 7
     },
     {
-      "id": "L018-B065",
-      "layer": 1,
-      "row": 4,
+      "id": "L018-B067",
+      "layer": 2,
+      "row": 1,
+      "col": 3,
+      "pattern": 3
+    },
+    {
+      "id": "L018-B068",
+      "layer": 2,
+      "row": 3,
       "col": 4,
       "pattern": 3
     },
     {
-      "id": "L018-B066",
-      "layer": 1,
-      "row": 2,
-      "col": 2,
-      "pattern": 1
+      "id": "L018-B069",
+      "layer": 2,
+      "row": 5,
+      "col": 5,
+      "pattern": 7
     }
   ],
-  "estimatedSeconds": 83,
+  "estimatedSeconds": 86,
   "seed": 20402743
 }

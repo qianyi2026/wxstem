@@ -21,7 +21,10 @@ export interface SystemInfo {
   readonly screenHeight: number;
   readonly pixelRatio: number;
   readonly safeArea: SafeArea | null;
+  /** 微信客户端版本，如 8.0.30 */
   readonly appVersion: string;
+  /** 基础库版本，如 2.19.0；非微信环境给 mock 值 */
+  readonly sdkVersion: string;
 }
 
 export interface LoginResult {

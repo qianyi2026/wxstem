@@ -1,6 +1,6 @@
 # 叠宝石 微信小游戏
 
-Cocos Creator 3.8 + TypeScript 的微信小游戏。当前为 **M3 八页贯通版本**：核心玩法闭环 + 40 关 + 金币商店/道具 + 设置开关 + 广告复活/增益 + 埋点全量接入；正式宝石图集与消除特效已接入，其余 UI 仍为代码几何占位。
+Cocos Creator 3.8 + TypeScript 的微信小游戏。当前为 **M3 八页贯通版本**，并已按《玩法规格补充说明 v1.0》对齐核心判定、经济、广告频控与附录 A 关卡参数；正式宝石图集与消除特效已接入，其余 UI 仍为代码几何占位。
 
 ## 环境
 
@@ -10,6 +10,7 @@ Cocos Creator 3.8 + TypeScript 的微信小游戏。当前为 **M3 八页贯通�
 | 语言 | TypeScript 5.9 严格模式 |
 | 工具链 | Node.js >= 22.6（Node 原生 TS 类型擦除，无 ts-node/tsx 依赖） |
 | 本机 | Node 22.23.4；**Cocos Creator 未安装；微信开发者工具未安装；无真实广告位 ID** |
+| 最低环境 | 微信 8.0.0 / 基础库 2.19.0；低于阈值只禁用广告入口并走金币降级，游戏可玩 |
 
 ## 快速开始
 
@@ -17,7 +18,7 @@ Cocos Creator 3.8 + TypeScript 的微信小游戏。当前为 **M3 八页贯通�
 npm install            # 安装依赖并自动执行 npm run sync
 npm run typecheck      # core / platform / tools / tests 类型检查
 npm run typecheck:assets  # 页面脚本类型检查（types/cc.d.ts 提供最小 cc 声明）
-npm test               # 单测（玩法 / 关卡 / 广告 / 商店 / 存档 / 埋点 / 平台）
+npm test               # 单测（玩法 / 关卡 / 广告 / 商店 / 存档 / 经济 / 平台）
 npm run levels:check   # 40 关校验
 npm run verify         # 以上全部 + 包体门禁（无构建产物时标注未验证）
 npm run art:sync       # 从 /home/trae/diebaoshi/art-final 接入正式图集
@@ -37,7 +38,7 @@ npm run art:sync       # 从 /home/trae/diebaoshi/art-final 接入正式图集
 ├── assets/
 │   ├── scenes/              # 8 个场景占位
 │   ├── scripts/
-│   │   ├── app/             # GameContext（平台/存档/埋点）、Feedback（音效/震动）、SceneRoutes
+│   │   ├── app/             # GameContext（平台/存档/对局/结算）、Feedback（音效/震动）、SceneRoutes
 │   │   ├── pages/           # 8 个页面控制器
 │   │   ├── ui/              # UiKit 占位、PatternArt 图集、MatchFx 消除特效
 │   │   └── generated/       # sync 生成的 core/platform 镜像（gitignore）
@@ -46,9 +47,9 @@ npm run art:sync       # 从 /home/trae/diebaoshi/art-final 接入正式图集
 │       ├── art/             # art:sync 接入的正式宝石图集与消除帧
 │       └── audio/           # gen-sfx 生成的占位音效（可同名替换正式音频）
 ├── core/src/
-│   ├── level/               # 关卡 schema、生成器、校验器、RNG
+│   ├── level/               # 关卡 schema、附录 A 参数表、生成器、校验器、RNG
 │   ├── game/stack-game.ts   # 对局状态机（纯 TS）
-│   └── meta/                # 广告频控、金币商店、存档、埋点
+│   └── meta/                # 广告频控、金币商店、经济、存档、埋点接口
 ├── platform/src/            # 微信能力适配 + Mock
 ├── configs/                 # 40 关 + JSON Schema
 ├── tools/                   # level-checker、包体门禁、sync、art:sync、gen-sfx
@@ -56,99 +57,109 @@ npm run art:sync       # 从 /home/trae/diebaoshi/art-final 接入正式图集
 └── tests/
 ```
 
-`core/`、`platform/`、`configs/` 是唯一事实来源，`npm install` 会自动镜像到 `assets/` 内供 Creator 编译；也可手动 `npm run sync`。`npm run sync:check` 可检查镜像是否过期。
+`core/`、`platform/`、`configs/` 是唯一事实来源，`npm install` 会自动镜像到 `assets/` 内供 Creator 编译。
 
 ### core 层约束
 
-禁止 `import 'cc'` / `'wx'`、禁止访问 `wx/window/document`；由 [tests/core-boundary.test.ts](tests/core-boundary.test.ts) 自动扫描。所有玩法、广告、商店、存档、埋点逻辑均可在 Node 中单测。
+禁止 `import 'cc'` / `'wx'`、禁止访问 `wx/window/document`；由 [tests/core-boundary.test.ts](tests/core-boundary.test.ts) 自动扫描。所有玩法、广告、商店、经济、存档逻辑均可在 Node 中单测。
 
-## 核心玩法
+## 核心玩法（对齐 v1.0）
 
 规则实现在 [core/src/game/stack-game.ts](core/src/game/stack-game.ts)：
 
 - 方块有 `(layer, row, col)`，同格高层遮住低层，只有最上层可点击；
-- 点击后进入收纳槽，按图案自动排序归位；
+- 点击后进入收纳槽，按「同图案相邻、图案首次入槽顺序」自动聚合；
 - 同图案满 3 个立即消除；
-- 无倒计时、无体力；消除后槽位仍满（默认 7 格）即失败；
-- 清空棋盘且槽位为空即通关；
-- **点击当帧先执行 `StackGame.click()` 完成规则结算，返回的事件只驱动动画**。
+- **单次入槽后的判定顺序固定**：① 三消 → ② 清场通关 → ③ 槽内数量 == 当前上限则失败；
+- 移除类操作（复活、撤回、移出、洗牌、+3 槽）**永不触发失败判定**；
+- 收纳槽 7 格；+3 槽本局永久有效、**不可叠加**，上限恒为 10；
+- 失败复活按 **Q-01 固定算法**清 3 格：每次取数量最多的图案（并列取最早入槽），移除该图案最早入槽的 1 个，循环 3 次；不触发三消、不发金币。
 
-对局接口：`click(blockId)`、`revive(3)`、`shufflePatterns(seed?)`、`addSlots(3)`、`getPatternCounts()`、`patternOf(blockId)`。
+对局接口：`click(blockId)`、`revive(3)`、`undoLastPick()`、`removeFromTray()`、`shufflePatterns(seed?)`、`addSlots(3)`、`getPatternCounts()`、`patternOf(blockId)`、`slotBoostApplied`。
 
-## 关卡
+## 关卡（附录 A 为唯一口径）
 
-`configs/levels` 共 40 关（schemaVersion 2）：
+`configs/levels` 共 40 关（schemaVersion 2），由 [LEVEL_SPECS](core/src/level/catalog.ts) 逐关生成：
 
-- 图案种类 K：4 → 9，随关卡提升；
-- 方块数 48 → 96（3 的倍数），设计时长 = 块数 × 1.25 秒，覆盖 60–120 秒；
-- 层数 2–3 层，遮挡比例约 25% → 63%；
-- 每种图案数量均为 3 的倍数，保证理论可清空。
+- 方块数 48 → 96（3 的倍数），图案种类 K 4 → 9，遮挡率 25% → 63%，层数 2 → 4；
+- 每 5 关为爽关：方块数、图案种类、遮挡率与前一关持平，靠布局友好提升通过率；
+- 每 5 关与第 1 关保证「起手可点方块中存在 3 个同图案」；
+- 每种图案数量为 3 的倍数；时长按 1.25 秒/块估算，落在 60–120 秒。
 
 ```bash
 npm run levels:check
-npm run levels:gen   # 固定种子重生成 40 关
+npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 ```
 
-## 金币商店与道具
+单测会逐关对账附录 A 的方块数 / 图案种类 / 层数，遮挡率允许 ±1pp 取整误差。
 
-商店逻辑在 [core/src/meta/shop.ts](core/src/meta/shop.ts)，纯函数、可单测：
+## 经济（Q-07 / Q-08）
+
+- 初始金币 **100**；初始道具 撤回 2 / 洗牌 1 / 移出 1；
+- 首通 1★/2★/3★ = **20/30/40**，重玩通关固定 **10**；失败 0；
+- 首通 2★ 及以上额外 1 个道具，爽关再 +1；
+- 金币上限 999999、道具每种上限 99，均做钳制；
+- 广告不可用时金币降级：复活 **50**、增益 **30**。
+
+商店（[core/src/meta/shop.ts](core/src/meta/shop.ts)）：
 
 | 商品 | 价格 | 效果 |
 | --- | --- | --- |
-| 复活券 | 80 金币 | 失败时免广告复活，清 3 格 |
-| 洗牌券 | 50 金币 | 局内免广告重排剩余图案 |
-| 槽位券 | 60 金币 | 局内免广告临时 +3 槽位 |
+| 撤回 | 60 | 把最近一次入槽的方块放回原位 |
+| 洗牌 | 80 | 重排场上剩余方块的图案 |
+| 移出 | 100 | 销毁收纳槽最早入槽的 1 个方块 |
 
-- 金币来源：首次通关 +10、重复挑战 +2；
-- 购买直接扣本地存档金币、库存写入 `save.items`，不足时提示差额；
-- 局内优先用券（按钮显示「洗牌券 ×N」），没券再走激励视频；
-- 道具使用埋点 `item_use`，购买埋点 `shop_purchase`。
+> 缺口说明：v1.0 未随附原案 §3.4 的道具细则，撤回/移出的具体效果按「最近入槽放回 / 最早入槽销毁」实现，待策划确认。
+> 星级规则同样未在 v1.0 中定义，当前按「步数 ≤ 方块数 3★、超出 15% 内 2★、否则 1★」临时执行，待回填。
 
-## 广告
+## 广告与频控
 
-激励视频规则在 [core/src/meta/ads.ts](core/src/meta/ads.ts)：
+规则在 [core/src/meta/ads.ts](core/src/meta/ads.ts)，口径与 v1.0 一致：
 
 | 点位 | 效果 | 单局次数 |
 | --- | --- | --- |
-| 失败复活 | 清空收纳槽 3 格后继续 | 1 |
-| 局内增益·洗牌 | 重排剩余方块图案 | 2（与 +3 槽位共享） |
-| 局内增益·+3 槽位 | 本局槽位 7 → 10 | 2（与洗牌共享） |
+| 失败复活 | 清空收纳槽 3 格后继续 | 1（独立） |
+| 局内增益·洗牌 | 重排剩余方块图案 | 2（与 +3 槽共享） |
+| 局内增益·+3 槽 | 槽位 7 → 10，本局永久、不可叠加 | 2（与洗牌共享） |
 
-- 单局激励视频总上限 3 次；每日上限 20 次，写入本地存档；
-- **无广告填充保底**：`resolveRewardedPlayback(false)` 仍发放权益，埋点以 `source=fallback` / `ad_fallback` 区分，保证玩家有出口；
-- 失败弹窗按「复活券 → 激励视频 → 放弃并结算」顺序给出出口；
-- 当前无真实广告位 ID，播放走 `MockPlatform.showRewardedVideo()`；替换 `GamePage.playRewarded()` 与 `AdRewardPopup.playDemo()` 中的广告位即可。
+- 单局广告总上限 3 次，第 4 次在客户端直接拦截；每日 20 次；
+- 每日计数按设备本地日期**单调比较**重置：前拨重置、回拨不重置；
+- 未看完广告不发奖、不计次数、不占额度；
+- 广告不可用（无填充 / 5s 超时 / 基础库过低）时走金币降级：复活 50、增益 30；金币不足则回到「重试本关 / 返回首页」；
+- 局内只展示增益剩余 N/2；每日次数耗尽仅 toast 提示；
+- 当前无真实广告位 ID，播放走 `MockPlatform.showRewardedVideo()`；替换 `GamePage.playRewarded()` 与 `ResultPage.reviveByAd()` 中的广告位即可。
 
-`ad-reward` 页展示两个点位的本局/今日剩余次数，并提供模拟播放入口，用于验收「看完发奖 / 无填充保底」两条链路。
+## 存档与采集（Q-12 / Q-13）
 
-## 存档与埋点
-
-存档（[core/src/meta/save.ts](core/src/meta/save.ts)，key `diebaoshi.save.v1`）：解锁进度、每关最好步数/星级、金币、道具库存、每日广告使用量、音效/振动开关。`parseSave()` 对损坏数据回退默认值，并预留版本迁移入口。
-
-埋点（[core/src/meta/analytics.ts](core/src/meta/analytics.ts)）已覆盖：
-
-- 页面：`page_enter`（八个页面统一经 `GameContext.enterPage` 上报）、`home_enter`、`level_select`、`shop_enter`、`settings_enter`；
-- 对局：`level_start`、`level_win`、`level_fail`、`level_giveup`；
-- 广告：`ad_request`、`ad_result`、`ad_fallback`、`revive`、`boost`；
-- 商店与设置：`shop_purchase`、`item_use`、`settings_change`、`privacy_click`；
-- 其他：`app_launch`、`save_write`。
-
-当前接内存 sink（`MemoryAnalytics`），后续替换为微信自定义分析上报。
+- 仅本地单键 `save_v1`，不跨端；字段含 `version`、`levelProgress`（内部名 `unlockedLevel`）、`coins`、`levelStars[40]`、`levelFirstClear[40]`、`levels`（明细）、`items{undo,shuffle,remove}`、`tutorialDone`、`adDailyDate`、`adDailyCount`、`adTotalUsed`、`settings{sound,vibrate}`；
+- 越界钳制：关卡 [1,40]、金币 [0,999999]、每日 [0,20]、道具 [0,99]、星级 [0,3]；
+- **首版零采集、零上报**：`GameContext.analytics` 使用 `NoopAnalytics`，保留全部埋点调用接口但不做任何上报；无远端配置、无云存档、无第三方统计；
+- 隐私声明：本游戏不收集、不上传任何个人信息，所有进度仅保存在本机（设置页为入口占位）。
 
 ## 页面
 
 | 场景 | 控制器 | 状态 |
 | --- | --- | --- |
-| `boot` | `BootPage` | 读存档 → 首页 |
-| `home` | `HomePage` | 开始/选关/商店/设置/广告说明 |
-| `level-select` | `LevelSelectPage` | 40 关网格、解锁与星级、金币 |
-| `game` | `GamePage` | 棋盘、收纳槽、入槽/消除动画、复活/增益（券 + 广告） |
-| `result` | `ResultPage` | 星级、奖励明细、重试/下一关/商店/首页 |
-| `shop` | `ShopPage` | 金币购买道具、库存展示 |
-| `settings` | `SettingsPage` | 音效/振动实时生效、隐私入口占位、图集状态 |
-| `ad-reward` | `AdRewardPopup` | 点位与剩余次数、Mock 播放入口、去局内/首页 |
+| `boot` | `BootPage` | 读存档、环境版本检查（低版本提示后仍可玩） |
+| `home` | `HomePage` | 有进度时主按钮为「继续第 N 关」；选关/商店/设置/广告 |
+| `level-select` | `LevelSelectPage` | 40 关网格、解锁与星级 |
+| `game` | `GamePage` | 棋盘、收纳槽、入槽/消除动画、增益（券 / 广告 / 金币降级）、撤回/移出、新手引导 |
+| `result` | `ResultPage` | **一页两态**：通关（星级/金币/道具）与失败（A/B/B′/C 四套按钮） |
+| `shop` | `ShopPage` | 撤回/洗牌/移出购买与库存 |
+| `settings` | `SettingsPage` | 音效/振动实时生效、隐私声明入口、图集状态 |
+| `ad-reward` | `AdRewardPopup` | 广告弹窗（遮罩层）：点位说明、剩余次数、Mock 播放入口 |
 
-八页互通：`boot → home`；`home → 选关/商店/设置/广告页/局内`；`选关 → 局内/首页`；`局内 → 首页/广告页`；`result → 局内/商店/首页`；`商店/设置/广告页 → 首页`。
+失败页不出现「失败」字样，标题为「差一点，再来一次」；任何状态下「重试本关」与「返回首页」至少一个可点，实际两者始终可点。
+
+## 新手引导（P0）
+
+第 1 关首次进入时播放三步不阻断引导（[GamePage.ts](assets/scripts/pages/GamePage.ts)）：
+
+1. 高亮 1 个可点击方块，提示放入收纳槽；
+2. 高亮另外 2 个同图案可点方块，触发第一次三消；
+3. 文案「收纳槽放满 7 个就结束本局」，2 秒后自动结束。
+
+无全屏遮罩、不锁输入；引导开始 2 秒后右上角出现「跳过」，任意结束方式都会写 `tutorialDone`，之后不再出现。
 
 ## 美术与音效
 
@@ -164,23 +175,23 @@ npm run levels:gen   # 固定种子重生成 40 关
 
 - `npm run typecheck`：通过（core / platform / tools / tests）；
 - `npm run typecheck:assets`：通过（页面脚本 + 最小 cc 声明）；
-- `npm test`：44 个用例全部通过（含新增商店购买/库存/解析用例与 Mock 震动）；
-- `npm run levels:check`：40/40 通过，K 4–9、遮挡约 25%–63%、时长 60–120 秒；
+- `npm test`：51 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、撤回/移出、广告频控与降级、经济与商店、存档钳制、附录 A 对账）；
+- `npm run levels:check`：40/40 通过，方块数 48–96、K 4–9、层数 2–4、遮挡 25%–63%；
 - `npm run sync:check`：镜像一致；
 - `npm run art:sync`：接入 26 张正式素材（9 棋盘 + 9 收纳槽 + 8 消除帧）；
 - `npm run size:gate`：无构建产物，标注未验证。
 
 未验证（环境缺口，如实标注）：
 
-- Creator 编辑器内运行、场景挂载、页面跳转与动画节奏：本机无 Cocos Creator，未实际运行；
+- Creator 编辑器内运行、场景挂载、页面跳转、动画节奏与新手引导表现：本机无 Cocos Creator，未实际运行；
 - 正式图集/音效在 Creator 中的导入效果与包体增量：未在编辑器中导入验证；
-- 真机表现、主包体积、冷启动：无构建产物与微信开发者工具；
+- 真机表现、主包体积、冷启动、5 秒广告超时：无构建产物与微信开发者工具；
 - 真实广告位与激励视频回调：无 AppID / 广告位 ID，仅 Mock 逻辑验证；
 - 场景文件为手写占位，未在编辑器中打开验证。
 
 ## 后续
 
 - 接入剩余 UI 图集（按钮/卡片/图标/数字/logo）与正式音频；
+- 待策划回填道具细则与星级规则后校准实现；
 - 接入微信登录、真实广告位与激励视频回调；
-- 支付与更多关卡内容；
 - 在 Creator + 微信开发者工具中完成构建、包体与冷启动实测。

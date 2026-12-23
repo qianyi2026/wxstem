@@ -1,6 +1,7 @@
 /**
- * 埋点骨架：业务侧只调用 track(name, props)，由 sink 决定上报方式。
- * M2 默认接控制台 / 内存缓冲，后续替换为微信自定义分析即可。
+ * 埋点骨架（首版零采集零上报，保留接口不启用）。
+ * 业务侧只调用 track(name, props)；当前默认使用的 NoopAnalytics 不做任何上报，
+ * 后续需要数据时替换 GameContext 里的实现即可，页面代码无需改动。
  */
 
 export type AnalyticsEventName =
@@ -45,6 +46,17 @@ export class MemoryAnalytics implements AnalyticsSink {
 
   send(event: AnalyticsEvent): void {
     this.events.push(event);
+  }
+}
+
+/** 首版默认实现：不采集、不上报，只保留调用接口 */
+export class NoopAnalytics implements Analytics {
+  track(_name: AnalyticsEventName, _props?: Record<string, string | number | boolean>): void {
+    // 零采集零上报：有意留空
+  }
+
+  flush(): void {
+    // 零采集零上报：有意留空
   }
 }
 

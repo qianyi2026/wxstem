@@ -20,22 +20,35 @@ export { createRng } from './level/rng';
 export type { Rng } from './level/rng';
 export { generateLevel, placeholderOptionsFor } from './level/generator';
 export type { GenerateLevelOptions } from './level/generator';
+export { LEVEL_SPECS } from './level/catalog';
+export type { LevelSpec } from './level/catalog';
 export { validateLevel, validateLevels } from './level/validator';
 
-export { StackGame } from './game/stack-game';
+export {
+  BASE_SLOTS,
+  MAX_SLOTS,
+  REVIVE_CLEAR_COUNT,
+  StackGame,
+} from './game/stack-game';
 export type {
   BoostKind,
   ClickRejectReason,
   ClickResult,
   GameEvent,
   GameStatus,
+  LoseReason,
+  RemoveResult,
   ReviveResult,
   ShuffleResult,
   TraySlot,
+  UndoResult,
 } from './game/stack-game';
 
 export {
   DEFAULT_AD_RULES,
+  DEGRADE_COSTS,
+  canPayDegrade,
+  degradeCost,
   emptyRunAdUsage,
   evaluateAd,
   normalizeDaily,
@@ -56,18 +69,38 @@ export type {
 } from './meta/ads';
 
 export {
-  completeLevel,
-  createDefaultSave,
-  EMPTY_ITEMS,
-  parseSave,
+  CLEAR_COINS,
+  INITIAL_COINS,
+  INITIAL_ITEMS,
+  ITEM_KINDS,
+  MAX_COINS,
+  MAX_ITEM_COUNT,
+  REPLAY_CLEAR_COINS,
+  clearCoins,
+  firstClearItemCount,
+  rewardItemFor,
+  starsForClear,
+} from './meta/economy';
+
+export {
   SAVE_KEY,
   SAVE_VERSION,
-  withItems,
+  clearItemRewardCount,
+  completeLevel,
+  createDefaultSave,
+  parseSave,
 } from './meta/save';
-export type { CompleteLevelParams, ItemInventory, ItemKind, LevelRecord, SaveDataV1 } from './meta/save';
+export type {
+  CompleteLevelParams,
+  ItemInventory,
+  ItemKind,
+  LevelRecord,
+  SaveDataV1,
+  SaveSettings,
+} from './meta/save';
 
 export { SHOP_ITEMS, consumeItem, findShopItem, itemCount, purchaseItem } from './meta/shop';
 export type { PurchaseResult, ShopItem, ShopRejectReason } from './meta/shop';
 
-export { BufferedAnalytics, MemoryAnalytics } from './meta/analytics';
+export { BufferedAnalytics, MemoryAnalytics, NoopAnalytics } from './meta/analytics';
 export type { Analytics, AnalyticsEvent, AnalyticsEventName, AnalyticsSink } from './meta/analytics';

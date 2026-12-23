@@ -18,6 +18,7 @@ export interface WxSystemInfo {
   readonly pixelRatio?: number;
   readonly safeArea?: WxSafeArea;
   readonly version?: string;
+  readonly SDKVersion?: string;
 }
 
 export interface WxLoginSuccess {

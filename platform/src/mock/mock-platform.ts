@@ -24,7 +24,8 @@ const DEFAULT_SYSTEM_INFO: SystemInfo = {
   screenHeight: 1280,
   pixelRatio: 2,
   safeArea: { left: 0, top: 0, width: 720, height: 1280 },
-  appVersion: '0.1.0-mock',
+  appVersion: '8.0.30',
+  sdkVersion: '2.19.0',
 };
 
 export class MockPlatform implements PlatformAdapter {

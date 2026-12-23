@@ -152,5 +152,6 @@ function mapSystemInfo(raw: WxSystemInfo): SystemInfo {
         }
       : null,
     appVersion: raw.version ?? '',
+    sdkVersion: raw.SDKVersion ?? '',
   };
 }

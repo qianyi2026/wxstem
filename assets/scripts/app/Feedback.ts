@@ -42,7 +42,7 @@ class FeedbackService {
 
   /** 短震动；震动关闭或平台不支持时静默忽略 */
   vibrate(): void {
-    if (!GameContext.instance.saveData.settings.vibration) {
+    if (!GameContext.instance.saveData.settings.vibrate) {
       return;
     }
     void GameContext.instance.platform.vibrateShort().catch(() => undefined);
