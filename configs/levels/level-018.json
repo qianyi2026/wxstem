@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "L018",
+  "name": "第 18 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 0,
+  "goal": 36,
+  "walls": [
+    3,
+    16,
+    27,
+    40,
+    41
+  ],
+  "moveLimit": 8,
+  "seed": 20402643
+}

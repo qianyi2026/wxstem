@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "L003",
+  "name": "第 3 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 2,
+  "goal": 25,
+  "walls": [
+    12,
+    13,
+    16,
+    21
+  ],
+  "moveLimit": 10,
+  "seed": 20283858
+}

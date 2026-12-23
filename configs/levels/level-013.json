@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "L013",
+  "name": "第 13 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 4,
+  "goal": 41,
+  "walls": [
+    8,
+    13,
+    15,
+    18,
+    26,
+    27
+  ],
+  "moveLimit": 9,
+  "seed": 20363048
+}

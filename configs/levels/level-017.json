@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "L017",
+  "name": "第 17 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 2,
+  "goal": 37,
+  "walls": [
+    4,
+    17,
+    27,
+    30,
+    33,
+    38,
+    41
+  ],
+  "moveLimit": 9,
+  "seed": 20394724
+}

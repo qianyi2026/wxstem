@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "L015",
+  "name": "第 15 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 2,
+  "goal": 41,
+  "walls": [
+    13,
+    24,
+    25,
+    27,
+    34,
+    36
+  ],
+  "moveLimit": 11,
+  "seed": 20378886
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "L011",
+  "name": "第 11 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 3,
+  "goal": 41,
+  "walls": [
+    7,
+    26,
+    28
+  ],
+  "moveLimit": 10,
+  "seed": 20347210
+}

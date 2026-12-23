@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "L019",
+  "name": "第 19 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 0,
+  "goal": 41,
+  "walls": [
+    22,
+    31,
+    34,
+    35,
+    36
+  ],
+  "moveLimit": 13,
+  "seed": 20410562
+}

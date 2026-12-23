@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "L001",
+  "name": "第 1 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 1,
+  "goal": 28,
+  "walls": [
+    3
+  ],
+  "moveLimit": 10,
+  "seed": 20268020
+}

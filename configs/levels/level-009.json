@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "L009",
+  "name": "第 9 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 3,
+  "goal": 26,
+  "walls": [
+    1,
+    9,
+    19,
+    23
+  ],
+  "moveLimit": 10,
+  "seed": 20331372
+}

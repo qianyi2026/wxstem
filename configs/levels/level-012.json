@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "L012",
+  "name": "第 12 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 5,
+  "goal": 37,
+  "walls": [
+    1,
+    7,
+    12,
+    36,
+    39
+  ],
+  "moveLimit": 12,
+  "seed": 20355129
+}

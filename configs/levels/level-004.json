@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "L004",
+  "name": "第 4 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 0,
+  "goal": 27,
+  "walls": [
+    9,
+    25,
+    26
+  ],
+  "moveLimit": 10,
+  "seed": 20291777
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "L007",
+  "name": "第 7 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 0,
+  "goal": 28,
+  "walls": [
+    10,
+    22,
+    24,
+    27
+  ],
+  "moveLimit": 11,
+  "seed": 20315534
+}

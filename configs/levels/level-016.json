@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "L016",
+  "name": "第 16 关",
+  "rows": 7,
+  "cols": 6,
+  "start": 5,
+  "goal": 37,
+  "walls": [
+    4,
+    10,
+    15,
+    20,
+    29,
+    30,
+    31,
+    40
+  ],
+  "moveLimit": 12,
+  "seed": 20386805
+}

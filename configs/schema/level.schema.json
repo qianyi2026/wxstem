@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://wxstem.local/schema/level.schema.json",
+  "title": "wxstem 关卡配置 v1",
+  "description": "M1 占位玩法模型：网格寻路。field 索引 = row * cols + col。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "rows", "cols", "start", "goal", "walls", "moveLimit", "seed"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^L[0-9]{3}$",
+      "description": "关卡唯一 ID，例如 L001"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "展示名称"
+    },
+    "rows": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 20
+    },
+    "cols": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 20
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "起点单元格索引，需小于 rows * cols"
+    },
+    "goal": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "终点单元格索引，需小于 rows * cols"
+    },
+    "walls": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "uniqueItems": true,
+      "description": "墙体单元格索引，不可与起点/终点重合"
+    },
+    "moveLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "最大允许步数，必须 >= 求解器最短步数"
+    },
+    "seed": {
+      "type": "integer",
+      "description": "生成种子，保证关卡可复现"
+    }
+  }
+}

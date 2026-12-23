@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "L008",
+  "name": "第 8 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 4,
+  "goal": 25,
+  "walls": [
+    5,
+    16,
+    18,
+    26
+  ],
+  "moveLimit": 12,
+  "seed": 20323453
+}

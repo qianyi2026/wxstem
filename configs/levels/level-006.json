@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "L006",
+  "name": "第 6 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 0,
+  "goal": 29,
+  "walls": [
+    7,
+    18
+  ],
+  "moveLimit": 12,
+  "seed": 20307615
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "L010",
+  "name": "第 10 关",
+  "rows": 6,
+  "cols": 5,
+  "start": 0,
+  "goal": 27,
+  "walls": [
+    3,
+    9,
+    14,
+    21
+  ],
+  "moveLimit": 10,
+  "seed": 20339291
+}
