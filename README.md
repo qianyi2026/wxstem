@@ -1,4 +1,4 @@
-# wxstem 微信小游戏
+# 叠宝石 微信小游戏
 
 Cocos Creator 3.8 + TypeScript 的微信小游戏工程。当前为 **M1 工程骨架**：搭好目录、纯 TS 核心层、平台适配接口、40 关占位数据、关卡校验工具与包体门禁脚本，**不包含完整玩法逻辑**。
 
@@ -32,7 +32,7 @@ npm run verify        # 以上全部串起来
 ## 目录结构
 
 ```text
-wxstem/
+叠宝石/
 ├── assets/                  # Cocos Creator 资源根目录
 │   ├── scenes/              # 8 个页面场景占位
 │   ├── prefabs/             # 预制体（M1 为空）
