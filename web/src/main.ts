@@ -1,0 +1,1038 @@
+/**
+ * 叠宝石 · 浏览器试玩版（无 Cocos）
+ *
+ * - 规则全部复用 core 的纯 TS（StackGame / economy / ads / save / shop）；
+ * - 广告三态复用 platform 的 MockPlatform；
+ * - 渲染层是手写 DOM，存档落 localStorage；
+ * - 产品要求：file:// 双击可玩，因此构建成单个 IIFE。
+ */
+import {
+  DEFAULT_AD_RULES,
+  SAVE_KEY,
+  SHOP_ITEMS,
+  SavePersister,
+  StackGame,
+  clearItemRewardCount,
+  completeLevel,
+  consumeItem,
+  createDefaultSave,
+  degradeCost,
+  emptyRunAdUsage,
+  evaluateAd,
+  failSlotHint,
+  itemCount,
+  parseSave,
+  purchaseItem,
+  recordAdUse,
+  shouldConfirmLeave,
+  starStates,
+  starsForRun,
+  validateLevel,
+} from '../../core/src/index';
+import type { ItemKind, LevelConfig, RewardPlacement, RunAdUsage, SaveDataV1 } from '../../core/src/index';
+import { MockPlatform } from '../../platform/src/index';
+import type { RewardedStatus, StorageLike } from '../../platform/src/index';
+import { LEVELS } from './generated/levels';
+import { PATTERN_URLS } from './generated/assets';
+
+type Screen = 'home' | 'levels' | 'game' | 'result' | 'shop' | 'settings';
+type AdMode = RewardedStatus;
+
+interface RunResult {
+  readonly won: boolean;
+  readonly stars: number;
+  readonly coins: number;
+  readonly itemReward: number;
+  readonly moves: number;
+}
+
+interface AppState {
+  save: SaveDataV1;
+  screen: Screen;
+  game: StackGame | null;
+  level: LevelConfig | null;
+  levelIndex: number;
+  runAds: RunAdUsage;
+  runRevived: boolean;
+  runItemUsed: boolean;
+  result: RunResult | null;
+  adMode: AdMode;
+  busy: boolean;
+}
+
+const MAX_LEVEL = 40;
+const AD_MODE_KEY = 'demo_web_ad_mode';
+const AD_MODE_TEXT: Record<AdMode, string> = {
+  watched: '必看成功',
+  closed: '中途关闭',
+  unavailable: '无填充',
+};
+
+const storage: StorageLike = {
+  async get<T>(key: string): Promise<T | null> {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : (JSON.parse(raw) as T);
+  },
+  async set<T>(key: string, value: T): Promise<void> {
+    localStorage.setItem(key, JSON.stringify(value));
+  },
+  async remove(key: string): Promise<void> {
+    localStorage.removeItem(key);
+  },
+};
+
+const persister = new SavePersister((save) => storage.set(SAVE_KEY, save));
+
+const state: AppState = {
+  save: createDefaultSave(todayKey()),
+  screen: 'home',
+  game: null,
+  level: null,
+  levelIndex: 1,
+  runAds: emptyRunAdUsage(),
+  runRevived: false,
+  runItemUsed: false,
+  result: null,
+  adMode: readAdMode(),
+  busy: false,
+};
+
+let saveFailedOnce = false;
+
+// ---------------- DOM 小工具 ----------------
+
+type Child = Node | string | null | undefined | false;
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, unknown> = {},
+  children: Child[] = [],
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined) {
+      continue;
+    }
+    if (key === 'class') {
+      node.className = String(value);
+    } else if (key === 'text') {
+      node.textContent = String(value);
+    } else if (key === 'html') {
+      node.innerHTML = String(value);
+    } else if (key === 'style') {
+      Object.assign(node.style, value as Record<string, string>);
+    } else if (key.startsWith('on') && typeof value === 'function') {
+      node.addEventListener(key.slice(2).toLowerCase(), value as EventListener);
+    } else {
+      node.setAttribute(key, String(value));
+    }
+  }
+  for (const child of children) {
+    if (child) {
+      node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+    }
+  }
+  return node;
+}
+
+function todayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function readAdMode(): AdMode {
+  const saved = localStorage.getItem(AD_MODE_KEY);
+  return saved === 'closed' || saved === 'unavailable' || saved === 'watched' ? saved : 'watched';
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function fitScreen(): void {
+  const phone = document.getElementById('phone');
+  if (!phone) {
+    return;
+  }
+  const scale = Math.min(window.innerWidth / 375, window.innerHeight / 667, 430 / 375);
+  phone.style.transform = `scale(${scale})`;
+}
+
+function beep(freq: number, duration = 0.07): void {
+  if (!state.save.settings.sound) {
+    return;
+  }
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    audioCtx ??= new Ctx();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = freq;
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch {
+    // 无音频环境静默降级
+  }
+}
+
+let audioCtx: AudioContext | null = null;
+
+function vibrate(): void {
+  if (state.save.settings.vibrate && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(12);
+  }
+}
+
+function toast(message: string): void {
+  const phone = document.getElementById('phone');
+  if (!phone) {
+    return;
+  }
+  const node = el('div', { class: 'toast', text: message });
+  phone.append(node);
+  setTimeout(() => node.remove(), 1800);
+}
+
+async function persist(): Promise<boolean> {
+  const ok = await persister.persist(state.save);
+  if (!ok && !saveFailedOnce) {
+    saveFailedOnce = true;
+    toast('存档保存失败，本次改动仅保留在内存');
+  }
+  if (ok) {
+    saveFailedOnce = false;
+  }
+  return ok;
+}
+
+// ---------------- 路由与渲染 ----------------
+
+function render(): void {
+  const app = document.getElementById('app');
+  if (!app) {
+    return;
+  }
+  app.replaceChildren(renderScreen());
+  fitScreen();
+}
+
+function renderScreen(): HTMLElement {
+  switch (state.screen) {
+    case 'levels':
+      return renderLevels();
+    case 'game':
+      return renderGame();
+    case 'result':
+      return renderResult();
+    case 'shop':
+      return renderShop();
+    case 'settings':
+      return renderSettings();
+    default:
+      return renderHome();
+  }
+}
+
+function topbar(title: string, onBack?: () => void): HTMLElement {
+  return el('div', { class: 'topbar' }, [
+    el('button', { class: 'btn ghost sm', text: '返回', onclick: onBack ?? (() => go('home')) }),
+    el('h1', { text: title }),
+    el('span', { class: 'muted', text: `金币 ${state.save.coins}` }),
+  ]);
+}
+
+function go(screen: Screen): void {
+  state.screen = screen;
+  render();
+}
+
+function renderHome(): HTMLElement {
+  const locked = state.save.unlockedLevel;
+  return el('div', { class: 'screen' }, [
+    el('div', { class: 'hero' }, [
+      el('div', { class: 'logo' }, [el('img', { src: PATTERN_URLS[0], alt: 'logo' })]),
+      el('div', { class: 'title', text: '叠宝石' }),
+      el('div', { class: 'subtitle', text: '浏览器试玩版 · 逻辑与 Cocos 版共用 core' }),
+    ]),
+    el('div', { class: 'coinbar', style: { justifyContent: 'center', marginTop: '18px' } }, [
+      el('span', { class: 'dot' }),
+      el('span', { text: `金币 ${state.save.coins}` }),
+      el('span', { class: 'muted', text: `· 解锁 ${locked}/${MAX_LEVEL}` }),
+    ]),
+    el('div', { class: 'menu' }, [
+      el('button', { class: 'btn', text: `继续第 ${locked} 关`, onclick: () => startLevel(locked) }),
+      el('button', { class: 'btn ghost', text: '选择关卡', onclick: () => go('levels') }),
+      el('button', { class: 'btn ghost', text: '金币商店', onclick: () => go('shop') }),
+      el('button', { class: 'btn ghost', text: '设置', onclick: () => go('settings') }),
+    ]),
+    el('div', { class: 'footnote', text: `广告模拟：${AD_MODE_TEXT[state.adMode]}（设置页可切换）` }),
+  ]);
+}
+
+function renderLevels(): HTMLElement {
+  const cells: HTMLElement[] = [];
+  for (let index = 1; index <= MAX_LEVEL; index += 1) {
+    const unlocked = index <= state.save.unlockedLevel;
+    const stars = state.save.levelStars[index - 1] ?? 0;
+    const cleared = state.save.levelFirstClear[index - 1] === true;
+    cells.push(
+      el(
+        'div',
+        {
+          class: `lv${unlocked ? '' : ' locked'}${cleared ? ' cleared' : ''}`,
+          onclick: unlocked ? () => startLevel(index) : undefined,
+        },
+        [
+          el('span', { text: String(index) }),
+          el('span', { class: 'stars', text: unlocked ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '🔒' }),
+        ],
+      ),
+    );
+  }
+  return el('div', { class: 'screen' }, [topbar('选择关卡'), el('div', { class: 'levels' }, cells)]);
+}
+
+function renderGame(): HTMLElement {
+  const game = state.game;
+  const level = state.level;
+  if (!game || !level) {
+    return renderHome();
+  }
+  const board = el('div', { class: 'board-wrap' });
+  const cols = level.cols;
+  const rows = level.rows;
+  for (const block of level.blocks) {
+    const placed = game.placementOf(block.id);
+    if (!placed) {
+      continue;
+    }
+    const clickable = game.isClickable(block.id);
+    const cellW = 100 / cols;
+    const cellH = 100 / rows;
+    const size = 0.9;
+    const offsetX = 0.05;
+    const offsetY = 0.05;
+    const style: Record<string, string> = {
+      left: `${(placed.col + offsetX) * cellW}%`,
+      top: `${(placed.row + offsetY) * cellH}%`,
+      width: `${cellW * size}%`,
+      height: `${cellH * size}%`,
+      transform: `translate(${placed.layer * 4}px, ${-placed.layer * 4}px)`,
+      zIndex: String(placed.layer * 100 + placed.row * 10 + placed.col),
+    };
+    board.append(
+      el(
+        'div',
+        {
+          class: `block${clickable ? '' : ' blocked'}`,
+          'data-id': block.id,
+          style,
+          onclick: clickable ? () => clickBlock(block.id) : undefined,
+        },
+        [el('img', { src: PATTERN_URLS[block.pattern - 1], alt: '' })],
+      ),
+    );
+  }
+
+  const tray = el('div', { class: 'tray' });
+  for (let index = 0; index < game.capacity; index += 1) {
+    const slot = game.tray[index];
+    tray.append(
+      el('div', { class: 'slot' }, slot ? [el('img', { src: PATTERN_URLS[slot.pattern - 1], alt: '' })] : []),
+    );
+  }
+
+  return el('div', { class: 'screen' }, [
+    el('div', { class: 'topbar' }, [
+      el('button', { class: 'btn ghost sm', text: '返回', onclick: leaveGame }),
+      el('h1', { text: `${level.name} · 步数 ${game.moves}` }),
+      el('span', { class: 'muted', text: `剩余 ${game.remainingCount}` }),
+    ]),
+    board,
+    tray,
+    el('div', { class: 'tray-meta' }, [
+      el('span', { text: `槽位 ${game.tray.length}/${game.capacity}${game.slotBoostApplied ? '（+3 已生效）' : ''}` }),
+      el('span', { text: `今日广告 ${state.save.adDailyCount}/${DEFAULT_AD_RULES.dailyLimit}` }),
+    ]),
+    el('div', { class: 'tools' }, [
+      toolButton('撤回', 'undo', () => void useItem('undo')),
+      toolButton('洗牌', 'shuffle', () => void useItem('shuffle')),
+      toolButton('移出', 'remove', () => void useItem('remove')),
+    ]),
+    el('div', { class: 'boosts' }, [
+      el('button', {
+        class: 'btn ghost',
+        text: `看视频洗牌 (${state.runAds.boost}/${DEFAULT_AD_RULES.boostPerRun})`,
+        onclick: () => void useBoost('boost_shuffle'),
+      }),
+      el('button', {
+        class: 'btn ghost',
+        text: game.slotBoostApplied ? '槽位 +3 已生效' : '看视频槽位 +3',
+        onclick: () => void useBoost('boost_slots'),
+      }),
+    ]),
+  ]);
+}
+
+function toolButton(name: string, kind: ItemKind, onClick: () => void): HTMLElement {
+  const count = itemCount(state.save, kind);
+  const used = kind === 'undo' ? state.game?.undoUsed ?? 0 : kind === 'shuffle' ? state.game?.shuffleUsed ?? 0 : state.game?.removeUsed ?? 0;
+  const limit = kind === 'undo' ? 3 : kind === 'shuffle' ? 2 : 1;
+  return el('button', {
+    class: 'btn ghost',
+    text: `${name} ${count}（${used}/${limit}）`,
+    disabled: count <= 0 ? 'disabled' : undefined,
+    onclick: onClick,
+  });
+}
+
+function renderResult(): HTMLElement {
+  const result = state.result;
+  if (!result) {
+    return renderHome();
+  }
+  if (result.won) {
+    const stars = starStates(result.stars);
+    return el('div', { class: 'screen' }, [
+      topbar('通关成功'),
+      el('div', { class: 'result-panel' }, [
+        el('div', { class: 'result-title', text: '通关成功' }),
+        el('div', { class: 'stars-big' }, stars.map((on) => el('span', on ? {} : { class: 'off' }, [on ? '★' : '☆']))),
+        el('div', { class: 'row' }, [el('span', { text: '本局步数' }), el('b', { text: String(result.moves) })]),
+        el('div', { class: 'row' }, [
+          el('span', { text: result.coins >= 20 ? '首通奖励' : '重玩奖励' }),
+          el('b', { class: 'gold', text: `+${result.coins} 金币` }),
+        ]),
+        result.itemReward > 0
+          ? el('div', { class: 'row' }, [el('span', { text: '额外道具' }), el('b', { text: `×${result.itemReward}` })])
+          : null,
+        el('div', { class: 'row' }, [el('span', { text: '当前金币' }), el('b', { text: String(state.save.coins) })]),
+        el('div', { class: 'row' }, [
+          el('span', { text: '已解锁' }),
+          el('b', { text: `${state.save.unlockedLevel}/${MAX_LEVEL}` }),
+        ]),
+        el('div', { class: 'result-actions' }, [
+          el('button', {
+            class: 'btn',
+            text: state.levelIndex < MAX_LEVEL ? '下一关' : '已是最后一关',
+            disabled: state.levelIndex < MAX_LEVEL ? undefined : 'disabled',
+            onclick: () => startLevel(Math.min(MAX_LEVEL, state.levelIndex + 1)),
+          }),
+          el('button', { class: 'btn ghost', text: '再玩一次', onclick: () => startLevel(state.levelIndex) }),
+          el('button', { class: 'btn ghost', text: '金币商店', onclick: () => go('shop') }),
+          el('button', { class: 'btn ghost', text: '返回首页', onclick: () => go('home') }),
+        ]),
+      ]),
+    ]);
+  }
+
+  const game = state.game;
+  const capacity = game?.capacity ?? 7;
+  const reviveCost = degradeCost('revive');
+  const decision = evaluateAd('revive', state.runAds, daily(), todayKey());
+  const canAdRevive = !state.runRevived && decision.allowed;
+  const canCoinRevive = !state.runRevived && state.save.coins >= reviveCost;
+  const actions: HTMLElement[] = [];
+  if (!state.runRevived) {
+    actions.push(
+      el('button', {
+        class: 'btn',
+        text: `看视频 · 清空 3 格继续（模拟：${AD_MODE_TEXT[state.adMode]}）`,
+        onclick: () => void reviveByAd(),
+      }),
+    );
+    actions.push(
+      el('button', {
+        class: 'btn ghost',
+        text: `花 ${reviveCost} 金币 · 清空 3 格继续`,
+        disabled: canCoinRevive ? undefined : 'disabled',
+        onclick: () => void reviveByCoins(),
+      }),
+    );
+  } else {
+    actions.push(el('div', { class: 'muted', text: '本局复活次数已用完' }));
+  }
+  actions.push(el('button', { class: 'btn ghost', text: '重试本关', onclick: () => startLevel(state.levelIndex) }));
+  actions.push(el('button', { class: 'btn ghost', text: '返回首页', onclick: () => go('home') }));
+
+  return el('div', { class: 'screen' }, [
+    topbar('差一点，再来一次'),
+    el('div', { class: 'result-panel' }, [
+      el('div', { class: 'result-title', text: '差一点，再来一次' }),
+      el('div', { class: 'row' }, [el('span', { text: '本局步数' }), el('b', { text: String(result.moves) })]),
+      el('div', { class: 'row' }, [
+        el('span', { text: '槽位' }),
+        el('b', { text: game ? `${game.tray.length}/${capacity}` : '满' }),
+      ]),
+      el('div', { class: 'muted', text: failSlotHint(capacity) }),
+      el('div', { class: 'result-actions' }, actions),
+    ]),
+    canAdRevive ? null : el('div', { class: 'footnote', text: '广告入口按规则置灰时仍可重试本关' }),
+  ]);
+}
+
+function renderShop(): HTMLElement {
+  const cards = SHOP_ITEMS.map((item) => {
+    const affordable = state.save.coins >= item.price;
+    return el('div', { class: 'shop-card' }, [
+      el('div', { class: 'shop-top' }, [
+        el('span', { class: 'shop-name', text: item.name }),
+        el('span', { class: 'muted', text: `已拥有 ${itemCount(state.save, item.item)}` }),
+      ]),
+      el('div', { class: 'shop-desc', text: item.desc }),
+      el('div', { class: 'shop-bottom' }, [
+        el('span', { class: 'gold', text: `${item.price} 金币` }),
+        el('button', {
+          class: `btn sm${affordable ? '' : ' ghost'}`,
+          text: affordable ? '购买' : '金币不足',
+          disabled: affordable ? undefined : 'disabled',
+          onclick: () => buy(item.id),
+        }),
+      ]),
+    ]);
+  });
+  return el('div', { class: 'screen' }, [
+    topbar('金币商店'),
+    el('div', { class: 'muted', text: `当前金币 ${state.save.coins} · 首通 20/30/40，重玩固定 10` }),
+    el('div', { style: { marginTop: '12px' } }, cards),
+    el('div', { class: 'footnote', text: '道具在局内优先于广告使用；使用道具会影响星级（最高 1★）' }),
+  ]);
+}
+
+function renderSettings(): HTMLElement {
+  const sound = state.save.settings.sound;
+  const vibrateOn = state.save.settings.vibrate;
+  return el('div', { class: 'screen' }, [
+    topbar('设置'),
+    el('div', { class: 'setting' }, [
+      el('div', {}, [el('div', { class: 'name', text: '音效' }), el('div', { class: 'hint', text: '点击/消除/通关提示音' })]),
+      el('div', { class: `switch${sound ? ' on' : ''}`, onclick: () => toggleSetting('sound') }),
+    ]),
+    el('div', { class: 'setting' }, [
+      el('div', {}, [el('div', { class: 'name', text: '振动' }), el('div', { class: 'hint', text: '移动端支持时生效' })]),
+      el('div', { class: `switch${vibrateOn ? ' on' : ''}`, onclick: () => toggleSetting('vibrate') }),
+    ]),
+    el('div', { class: 'setting' }, [
+      el('div', {}, [
+        el('div', { class: 'name', text: '广告模拟' }),
+        el('div', { class: 'hint', text: '必看成功 / 中途关闭 / 无填充（走金币降级）' }),
+      ]),
+      el(
+        'select',
+        { class: 'mode', onchange: (event: Event) => setAdMode((event.target as HTMLSelectElement).value as AdMode) },
+        (['watched', 'closed', 'unavailable'] as AdMode[]).map((mode) =>
+          el('option', { value: mode, selected: mode === state.adMode ? 'selected' : undefined }, [AD_MODE_TEXT[mode]]),
+        ),
+      ),
+    ]),
+    el('div', { class: 'setting' }, [
+      el('div', {}, [
+        el('div', { class: 'name', text: '存档' }),
+        el('div', { class: 'hint', text: `localStorage 单键 ${SAVE_KEY}，关页面不丢` }),
+      ]),
+      el('button', {
+        class: 'btn ghost sm',
+        text: '重置存档',
+        onclick: () => {
+          localStorage.removeItem(SAVE_KEY);
+          state.save = createDefaultSave(todayKey());
+          state.game = null;
+          state.result = null;
+          toast('存档已重置');
+          go('home');
+        },
+      }),
+    ]),
+    el('div', { class: 'footnote', text: '浏览器试玩版仅用于验收玩法，不含真实广告与微信能力' }),
+  ]);
+}
+
+// ---------------- 对局逻辑 ----------------
+
+function daily(): { date: string; usedToday: number } {
+  return { date: state.save.adDailyDate, usedToday: state.save.adDailyCount };
+}
+
+function startLevel(index: number): void {
+  const level = LEVELS[index - 1];
+  if (!level) {
+    return;
+  }
+  state.level = level;
+  state.levelIndex = index;
+  state.game = new StackGame(level);
+  state.runAds = emptyRunAdUsage();
+  state.runRevived = false;
+  state.runItemUsed = false;
+  state.result = null;
+  state.screen = 'game';
+  render();
+}
+
+function clickBlock(blockId: string): void {
+  const game = state.game;
+  if (!game || game.status !== 'playing' || state.busy) {
+    return;
+  }
+  const result = game.click(blockId);
+  if (!result.accepted) {
+    beep(180, 0.05);
+    return;
+  }
+  beep(520);
+  vibrate();
+  const matched = result.events.some((event) => event.type === 'match');
+  if (matched) {
+    beep(780, 0.09);
+  }
+  if (game.status === 'won') {
+    finishWin();
+    return;
+  }
+  if (game.status === 'lost') {
+    finishLose();
+    return;
+  }
+  render();
+}
+
+function finishWin(): void {
+  const game = state.game;
+  const level = state.level;
+  if (!game || !level) {
+    return;
+  }
+  const previous = state.save.levels[level.id];
+  const firstClear = !previous || !previous.cleared;
+  const stars = starsForRun({
+    revived: state.runRevived || game.revived,
+    usedItem: state.runItemUsed,
+    maxCombo: game.maxCombo,
+  });
+  const before = state.save.coins;
+  state.save = completeLevel(state.save, {
+    levelId: level.id,
+    levelIndex: state.levelIndex,
+    moves: game.moves,
+    today: todayKey(),
+    starRating: stars,
+  });
+  state.result = {
+    won: true,
+    stars,
+    coins: state.save.coins - before,
+    itemReward: clearItemRewardCount({ stars, levelIndex: state.levelIndex, firstClear }),
+    moves: game.moves,
+  };
+  void persist();
+  beep(880, 0.12);
+  state.screen = 'result';
+  render();
+}
+
+function finishLose(): void {
+  const game = state.game;
+  if (!game) {
+    return;
+  }
+  state.result = { won: false, stars: 0, coins: 0, itemReward: 0, moves: game.moves };
+  beep(220, 0.16);
+  state.screen = 'result';
+  render();
+}
+
+function leaveGame(): void {
+  const game = state.game;
+  if (game && shouldConfirmLeave(game.status)) {
+    showConfirm('退出将丢失本局进度，确定返回首页？', () => {
+      state.game = null;
+      go('home');
+    });
+    return;
+  }
+  go('home');
+}
+
+function useItem(kind: ItemKind): void {
+  const game = state.game;
+  if (!game || game.status !== 'playing' || state.busy) {
+    return;
+  }
+  if (itemCount(state.save, kind) <= 0) {
+    toast('道具不足，可去商店购买');
+    return;
+  }
+  const result = kind === 'undo' ? game.undoLastPick() : kind === 'remove' ? game.removeFromTray() : game.shufflePatterns();
+  if (!result.ok) {
+    toast(result.reason === 'limit' ? '本局次数已用完' : '当前条件不满足');
+    return;
+  }
+  const consumed = consumeItem(state.save, kind);
+  if (!consumed.ok) {
+    toast('道具不足');
+    return;
+  }
+  state.save = consumed.save;
+  state.runItemUsed = true;
+  void persist();
+  beep(620);
+  render();
+}
+
+async function reviveByAd(): Promise<void> {
+  const game = state.game;
+  if (!game || game.status !== 'lost' || state.runRevived || state.busy) {
+    return;
+  }
+  const decision = evaluateAd('revive', state.runAds, daily(), todayKey());
+  if (!decision.allowed) {
+    toast(decision.reason === 'daily_limit' ? '今日广告次数已用完' : '本局广告次数已用完');
+    return;
+  }
+  state.busy = true;
+  const status = await playAd('看视频 · 复活');
+  state.busy = false;
+  if (status === 'closed') {
+    toast('未看完广告：不发奖、不扣次数');
+    render();
+    return;
+  }
+  if (status === 'unavailable') {
+    toast('广告暂不可用，可花金币复活');
+    render();
+    return;
+  }
+  recordAd('revive');
+  game.revive(3);
+  state.runRevived = true;
+  state.screen = 'game';
+  render();
+}
+
+async function reviveByCoins(): Promise<void> {
+  const game = state.game;
+  const cost = degradeCost('revive');
+  if (!game || game.status !== 'lost' || state.runRevived || state.save.coins < cost || state.busy) {
+    toast('金币不足');
+    return;
+  }
+  state.save = { ...state.save, coins: state.save.coins - cost };
+  void persist();
+  game.revive(3);
+  state.runRevived = true;
+  state.screen = 'game';
+  render();
+}
+
+async function useBoost(kind: 'boost_shuffle' | 'boost_slots'): Promise<void> {
+  const game = state.game;
+  if (!game || game.status !== 'playing' || state.busy) {
+    return;
+  }
+  if (kind === 'boost_slots' && game.slotBoostApplied) {
+    toast('本局槽位上限已是 10');
+    return;
+  }
+  const decision = evaluateAd(kind, state.runAds, daily(), todayKey());
+  if (!decision.allowed) {
+    toast(decision.reason === 'daily_limit' ? '今日广告次数已用完' : '本局广告次数已用完');
+    return;
+  }
+  state.busy = true;
+  const status = await playAd(kind === 'boost_shuffle' ? '看视频 · 洗牌' : '看视频 · 槽位 +3');
+  state.busy = false;
+  if (status === 'watched') {
+    recordAd(kind);
+    applyBoost(kind);
+    toast(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
+    render();
+    return;
+  }
+  if (status === 'closed') {
+    toast('未看完广告：不发奖、不扣次数');
+    render();
+    return;
+  }
+  const cost = degradeCost(kind);
+  if (state.save.coins < cost) {
+    toast('广告暂不可用，金币不足');
+    render();
+    return;
+  }
+  state.save = { ...state.save, coins: state.save.coins - cost };
+  void persist();
+  applyBoost(kind);
+  toast(`广告不可用，花费 ${cost} 金币`);
+  render();
+}
+
+function applyBoost(kind: 'boost_shuffle' | 'boost_slots'): void {
+  if (!state.game) {
+    return;
+  }
+  if (kind === 'boost_shuffle') {
+    state.game.shufflePatterns();
+  } else {
+    state.game.addSlots(3);
+  }
+}
+
+function recordAd(kind: RewardPlacement): void {
+  const recorded = recordAdUse(kind, state.runAds, daily(), todayKey());
+  state.runAds = recorded.run;
+  state.save = {
+    ...state.save,
+    adDailyDate: recorded.daily.date,
+    adDailyCount: recorded.daily.usedToday,
+    adTotalUsed: state.save.adTotalUsed + 1,
+  };
+  void persist();
+}
+
+function buy(itemId: string): void {
+  const result = purchaseItem(state.save, itemId);
+  if (!result.ok) {
+    toast(result.reason === 'not_enough_coins' ? '金币不足' : '该道具已达上限');
+    return;
+  }
+  state.save = result.save;
+  void persist();
+  beep(700);
+  toast('购买成功');
+  render();
+}
+
+function toggleSetting(key: 'sound' | 'vibrate'): void {
+  state.save = {
+    ...state.save,
+    settings: { ...state.save.settings, [key]: !state.save.settings[key] },
+  };
+  void persist();
+  if (key === 'sound' && state.save.settings.sound) {
+    beep(660);
+  }
+  render();
+}
+
+function setAdMode(mode: AdMode): void {
+  state.adMode = mode;
+  localStorage.setItem(AD_MODE_KEY, mode);
+  toast(`广告模拟：${AD_MODE_TEXT[mode]}`);
+  render();
+}
+
+// ---------------- 广告模拟与确认弹层 ----------------
+
+function overlay(content: HTMLElement): HTMLElement {
+  return el('div', { class: 'modal' }, [content]);
+}
+
+async function playAd(title: string): Promise<AdMode> {
+  const phone = document.getElementById('phone');
+  const platform = new MockPlatform({
+    rewardedStatus: state.adMode,
+  });
+  const dialog = overlay(
+    el('div', { class: 'card' }, [
+      el('h3', { text: title }),
+      el('div', { class: 'spinner' }),
+      el('p', { text: `正在模拟激励视频（${AD_MODE_TEXT[state.adMode]}）…` }),
+    ]),
+  );
+  phone?.append(dialog);
+  await delay(700);
+  const result = await platform.showRewardedVideo('demo-web-ad');
+  dialog.remove();
+  return result.status;
+}
+
+function showConfirm(message: string, onConfirm: () => void): void {
+  const phone = document.getElementById('phone');
+  const dialog = overlay(
+    el('div', { class: 'card' }, [
+      el('h3', { text: '确认退出' }),
+      el('p', { text: message }),
+      el('div', { class: 'result-actions' }, [
+        el('button', { class: 'btn danger', text: '退出并返回首页', onclick: () => { dialog.remove(); onConfirm(); } }),
+        el('button', { class: 'btn ghost', text: '继续游戏', onclick: () => dialog.remove() }),
+      ]),
+    ]),
+  );
+  phone?.append(dialog);
+}
+
+// ---------------- 自检（?selftest=1，可在 file:// 下跑） ----------------
+
+/**
+ * 浏览器内自检用的搜索器（仅测试用，不影响正常玩法）。
+ *
+ * StackGame 没有暴露克隆接口，这里用反射复制内部状态做 beam search：
+ * 每层保留得分最高的若干局面，直到通关或搜索宽度耗尽。
+ * 构建未压缩，属性名保持可读；仅用于 ?selftest=1。
+ */
+type GameInternals = StackGame & Record<string, unknown>;
+
+function cloneGame(source: StackGame, level: LevelConfig): StackGame {
+  const clone = new StackGame(level) as GameInternals;
+  const origin = source as unknown as GameInternals;
+  const blockMap = new Map<string, unknown>();
+  for (const [id, block] of origin.blocks as Map<string, Record<string, unknown>>) {
+    blockMap.set(id, { ...block });
+  }
+  const stacks = new Map<string, unknown[]>();
+  for (const [cell, blocks] of origin.stacks as Map<string, Array<{ id: string }>>) {
+    stacks.set(
+      cell,
+      blocks.map((block) => blockMap.get(block.id)),
+    );
+  }
+  clone.blocks = blockMap;
+  clone.stacks = stacks;
+  clone.remaining = new Set(origin.remaining as Set<string>);
+  clone.traySlots = (origin.traySlots as Array<Record<string, unknown>>).map((slot) => ({ ...slot }));
+  for (const key of [
+    'statusValue',
+    'capacityValue',
+    'movesValue',
+    'matchedValue',
+    'seqValue',
+    'undoUsedValue',
+    'removeUsedValue',
+    'shuffleUsedValue',
+    'revivedValue',
+    'reviveUsedValue',
+    'comboValue',
+    'maxComboValue',
+    'lastMatchAt',
+  ]) {
+    clone[key] = origin[key];
+  }
+  return clone as unknown as StackGame;
+}
+
+function signature(game: StackGame): string {
+  const internals = game as unknown as GameInternals;
+  const remaining = [...(internals.remaining as Set<string>)].sort().join(',');
+  return `${remaining}#${game.tray.map((slot) => slot.pattern).join(',')}#${game.capacity}#${game.matched}`;
+}
+
+function solveLevel(level: LevelConfig, width = 24): boolean {
+  const total = level.blocks.length;
+  let beam: Array<{ game: StackGame; score: number }> = [{ game: new StackGame(level), score: 0 }];
+  for (let depth = 0; depth < 120; depth += 1) {
+    const next = new Map<string, { game: StackGame; score: number }>();
+    for (const node of beam) {
+      if (node.game.status === 'won') {
+        return true;
+      }
+      if (node.game.status !== 'playing') {
+        continue;
+      }
+      const clickable = level.blocks.map((block) => block.id).filter((id) => node.game.isClickable(id));
+      for (const id of clickable) {
+        const child = cloneGame(node.game, level);
+        const result = child.click(id, depth * 1000);
+        if (!result.accepted || child.status === 'lost') {
+          continue;
+        }
+        if (child.status === 'won') {
+          return true;
+        }
+        const score = child.matched * 100000 + (total - child.remainingCount) * 100 - child.tray.length * 30 + child.capacity;
+        const key = signature(child);
+        const previous = next.get(key);
+        if (!previous || previous.score < score) {
+          next.set(key, { game: child, score });
+        }
+      }
+    }
+    if (next.size === 0) {
+      break;
+    }
+    beam = [...next.values()].sort((a, b) => b.score - a.score).slice(0, width);
+  }
+  return beam.some((node) => node.game.status === 'won');
+}
+
+async function runSelfTest(): Promise<void> {
+  const report: Record<string, unknown> = {
+    levels: LEVELS.length,
+    valid: 0,
+    solved: 0,
+    unsolved: [] as string[],
+    checks: {} as Record<string, unknown>,
+  };
+  const unsolved = report.unsolved as string[];
+  for (const level of LEVELS) {
+    try {
+      if (validateLevel(level).ok) {
+        report.valid = (report.valid as number) + 1;
+      } else {
+        unsolved.push(`${level.id}:invalid`);
+      }
+      if (solveLevel(level)) {
+        report.solved = (report.solved as number) + 1;
+      } else {
+        unsolved.push(`${level.id}:search_limit`);
+      }
+    } catch (error) {
+      unsolved.push(`${level.id}:error:${String(error).slice(0, 60)}`);
+    }
+  }
+
+  const checks = report.checks as Record<string, unknown>;
+  checks.stars = [
+    starsForRun({ revived: true, usedItem: false, maxCombo: 3 }),
+    starsForRun({ revived: false, usedItem: true, maxCombo: 3 }),
+    starsForRun({ revived: false, usedItem: false, maxCombo: 0 }),
+    starsForRun({ revived: false, usedItem: false, maxCombo: 3 }),
+  ];
+  const adStates: AdMode[] = ['watched', 'closed', 'unavailable'];
+  checks.ads = [] as string[];
+  for (const mode of adStates) {
+    const platform = new MockPlatform({ rewardedStatus: mode });
+    const result = await platform.showRewardedVideo('demo');
+    (checks.ads as string[]).push(result.status);
+  }
+  const purchase = purchaseItem(createDefaultSave(todayKey()), 'undo_pack');
+  checks.purchase = purchase.ok;
+  const parsed = parseSave(JSON.parse(JSON.stringify(createDefaultSave(todayKey()))), todayKey());
+  checks.saveRoundTrip = parsed.coins;
+  checks.slotLimits = [new StackGame(LEVELS[0]).capacity, (() => {
+    const g = new StackGame(LEVELS[0]);
+    g.addSlots(3);
+    g.addSlots(3);
+    return g.capacity;
+  })()];
+
+  const pre = el('pre', { id: 'selftest', text: JSON.stringify(report, null, 2) });
+  document.body.append(pre);
+  document.title = 'selftest:done';
+}
+
+// ---------------- 启动 ----------------
+
+function boot(): void {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    state.save = parseSave(raw ? JSON.parse(raw) : null, todayKey());
+  } catch {
+    state.save = createDefaultSave(todayKey());
+  }
+  window.addEventListener('resize', fitScreen);
+  const levelParam = Number(new URLSearchParams(location.search).get('level'));
+  if (Number.isInteger(levelParam) && levelParam >= 1 && levelParam <= MAX_LEVEL) {
+    startLevel(levelParam);
+  } else {
+    render();
+  }
+  if (location.search.includes('selftest')) {
+    void runSelfTest();
+  }
+}
+
+boot();

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>叠宝石 · 浏览器试玩版</title>
+<style>
+  :root {
+    --primary: #178E85;
+    --primary-dark: #0F5F59;
+    --bg: #F6F3EC;
+    --card: #FFFFFF;
+    --text: #243B39;
+    --muted: #7C8F8C;
+    --gold: #E3A008;
+    --danger: #D9534F;
+    --line: #DCE5E2;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(circle at 50% 20%, #1c4a45, #0b2422 70%);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  #stage { display: flex; align-items: center; justify-content: center; width: 100vw; height: 100vh; }
+  .phone {
+    width: 375px; height: 667px; background: var(--bg);
+    position: relative; overflow: hidden;
+    border-radius: 18px; box-shadow: 0 18px 60px rgba(0,0,0,.45);
+    transform-origin: center center;
+    display: flex; flex-direction: column;
+  }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 14px 16px 16px; }
+  .screen.hidden { display: none; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; flex: none; }
+  .topbar h1 { font-size: 17px; margin: 0; color: var(--primary-dark); font-weight: 700; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .gold { color: var(--gold); font-weight: 700; }
+  .spacer { flex: 1; }
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px;
+    background: var(--primary); color: #fff; font-weight: 600; cursor: pointer;
+    font-family: inherit; transition: transform .08s ease, opacity .15s ease;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn.ghost { background: #E7EFED; color: var(--primary-dark); }
+  .btn.gold { background: var(--gold); color: #fff; }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+  .hero { text-align: center; margin-top: 54px; }
+  .logo {
+    width: 108px; height: 108px; margin: 0 auto 14px; border-radius: 26px;
+    background: linear-gradient(160deg, #1FA79C, #0F5F59);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 26px rgba(23,142,133,.35);
+  }
+  .logo img { width: 74px; height: 74px; }
+  .title { font-size: 30px; font-weight: 800; letter-spacing: 3px; color: var(--primary-dark); }
+  .subtitle { margin-top: 6px; color: var(--muted); font-size: 13px; }
+  .menu { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+  .menu .btn { padding: 14px; font-size: 16px; }
+  .coinbar { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .dot { width: 15px; height: 15px; border-radius: 50%; background: var(--gold); display: inline-block; }
+  .levels { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(8, 1fr); gap: 7px; margin: 10px 2px; }
+  .lv {
+    border-radius: 10px; background: #fff; border: 1px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: var(--primary-dark); cursor: pointer; gap: 1px;
+  }
+  .lv.locked { color: #B9C6C3; background: #EEF2F1; cursor: not-allowed; }
+  .lv.cleared { background: #E6F4F1; border-color: #BFE0DA; }
+  .lv .stars { font-size: 9px; color: var(--gold); letter-spacing: 0; line-height: 1; }
+  .game-head { display: flex; align-items: center; justify-content: space-between; flex: none; margin-bottom: 6px; }
+  .board-wrap { position: relative; flex: none; width: 100%; height: 330px; border-radius: 14px; background: #EDE9DF; border: 1px solid #E0DACB; }
+  .block { position: absolute; border-radius: 8px; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.16); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .block img { width: 82%; height: 82%; pointer-events: none; }
+  .block.blocked { filter: brightness(.82) saturate(.7); opacity: .62; cursor: default; }
+  .block.picked { animation: pop .16s ease; }
+  @keyframes pop { from { transform: scale(1); } 50% { transform: scale(1.12); } to { transform: scale(1); } }
+  .tray { display: flex; justify-content: center; gap: 5px; margin-top: 10px; flex: none; }
+  .slot { width: 34px; height: 34px; border-radius: 8px; background: #fff; border: 1px dashed #CFDBD8; display: flex; align-items: center; justify-content: center; }
+  .slot img { width: 74%; height: 74%; }
+  .tray-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .tools { display: flex; gap: 8px; margin-top: 10px; flex: none; }
+  .tools .btn { flex: 1; padding: 10px 4px; font-size: 12px; }
+  .boosts { display: flex; gap: 8px; margin-top: 8px; flex: none; }
+  .boosts .btn { flex: 1; padding: 10px 4px; font-size: 12px; }
+  .result-panel { margin-top: 40px; background: #fff; border-radius: 18px; padding: 20px 16px; text-align: center; box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+  .result-title { font-size: 24px; font-weight: 800; color: var(--primary-dark); }
+  .stars-big { font-size: 34px; letter-spacing: 6px; color: var(--gold); margin: 10px 0 4px; }
+  .stars-big .off { color: #D8DEDC; }
+  .row { display: flex; justify-content: space-between; font-size: 14px; padding: 5px 0; color: var(--text); }
+  .result-actions { display: flex; flex-direction: column; gap: 9px; margin-top: 16px; }
+  .shop-card { background: #fff; border-radius: 14px; padding: 14px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+  .shop-top { display: flex; justify-content: space-between; align-items: center; }
+  .shop-name { font-size: 16px; font-weight: 700; color: var(--primary-dark); }
+  .shop-desc { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+  .shop-bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+  .setting { background: #fff; border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .setting .name { font-size: 14px; font-weight: 600; }
+  .setting .hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .switch { width: 46px; height: 26px; border-radius: 13px; background: #D8E2DF; position: relative; cursor: pointer; transition: background .15s; flex: none; }
+  .switch.on { background: var(--primary); }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch.on::after { left: 23px; }
+  select.mode { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-family: inherit; font-size: 13px; color: var(--text); background: #fff; }
+  .modal { position: absolute; inset: 0; background: rgba(11,36,34,.55); display: flex; align-items: center; justify-content: center; padding: 26px; z-index: 20; }
+  .modal .card { background: #fff; border-radius: 16px; padding: 18px; width: 100%; text-align: center; }
+  .modal .card h3 { margin: 0 0 6px; font-size: 18px; color: var(--primary-dark); }
+  .modal .card p { margin: 6px 0 14px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .spinner { width: 34px; height: 34px; border: 4px solid #E3EFEC; border-top-color: var(--primary); border-radius: 50%; margin: 10px auto 6px; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(15,55,52,.92); color: #fff; font-size: 13px; padding: 9px 14px; border-radius: 20px; z-index: 30; max-width: 320px; text-align: center; animation: fade .2s ease; }
+  @keyframes fade { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .footnote { text-align: center; font-size: 11px; color: var(--muted); margin-top: 8px; }
+  #selftest { position: absolute; inset: 0; overflow: auto; background: #fff; z-index: 50; padding: 12px; font-size: 11px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="phone" id="phone"><div id="app"></div></div></div>
+<script src="app.js"></script>
+</body>
+</html>
