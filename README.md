@@ -184,7 +184,7 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 
 - `npm run typecheck`：通过（core / platform / tools / tests）；
 - `npm run typecheck:assets`：通过（页面脚本 + 最小 cc 声明）；
-- `npm test`：78 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、D-15 复活自校验、D-16 遮罩拦截、D-17 节流锁、R3 存档写入重试与不重复发奖、微信激励视频三态、广告配置/隐私文档校验、附录 A 与 R-01 对账）；
+- `npm test`：81 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、D-15 复活自校验、D-16 遮罩拦截、D-17 节流锁、R3 存档写入重试与不重复发奖、R4 并发写入只落最新快照与扣费不重复、微信激励视频三态、广告配置/隐私文档校验、附录 A 与 R-01 对账）；
 - `npm run levels:check`：40/40 通过，方块数 48–96、K 4–9、层数 2–4、遮挡 25%–63%；
 - `npm run sync` / `sync:check`：镜像一致（`verify` 首步会自动 sync，交付快照已带 sync 产物）；
 - `npm run art:sync`：接入 26 张正式素材（9 棋盘 + 9 收纳槽 + 8 消除帧）；
@@ -203,9 +203,10 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 `GameContext.persist()` 不再直接 `await storage.set`，改为走 [SavePersister](core/src/meta/persistence.ts)（纯 TS，可在 Node 单测）：
 
 - 每次写入包 `try/catch`，失败后等一帧（`setTimeout(0)`）重试一次，最多写 2 次；
-- 二次失败不抛错、不回滚内存态，返回 `false` 并置 `lastPersistOk=false`、`pendingSave=true`；
+- 二次失败不抛错、不回滚内存态，返回 `false` 并置 `pendingSave=true`；
 - 每次写入都写当前全量快照，所以「下次写入」天然会把未落盘的改动续上；局内进入时若 `pendingSave` 为真会再试一次；
-- 重试只重写同一份快照，不会重复执行发奖/计次逻辑。
+- 重试只重写同一份快照，不会重复执行发奖/计次逻辑；
+- 写入串行 + 请求序号：过期请求在重试前直接丢弃（R4 见下）。
 
 关键节点的失败提示（都不阻断继续玩）：
 
@@ -220,6 +221,17 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 按现状保留（与产品/测试确认）：结算页金币无逐枚到账动画、关卡选择仍为 5×8 固定网格、设置页无清缓存入口。
 
 新增单测 5 条（[persistence.test.ts](tests/persistence.test.ts) 4 条 + [r1-guards.test.ts](tests/r1-guards.test.ts) 1 条静态守卫）：首次抛错重试成功、连续两次抛错不崩、恢复后一次写入成功、重试不重复计次、GameContext 接线与三处提示文案。真机写入失败（存储配额满/切后台）本机无法复现，需在微信开发者工具或真机上打断点/模拟异常手验。
+
+## R4 回归观察项修复
+
+| 编号 | 处理 |
+| --- | --- |
+| OBS-02 | [SavePersister](core/src/meta/persistence.ts) 增加请求序号 + 串行写入队列：每次 `persist()` 同步打上最新序号，旧请求在重试前发现已被取代就丢弃（`superseded:true`，不写盘）；同一时刻只有队列里的一次写入在进行，最终落盘值一定是最新快照。已发出且正在执行的那一次写入无法中途撤回，但不会再被重试补写打回。 |
+| OBS-01 | `spendCoins()` 改为返回 `{ ok, saved }`：`ok`=扣费成立（不足时 false），`saved`=是否落盘。局内金币降级（增益 30）与结算页金币复活（50）都消费 `saved`：写盘失败时扣费仍生效、奖励照发，用「存档保存失败，扣费已保留，稍后自动重试」做非阻断提示；重试只重写同一份扣后快照，不会二次扣费。 |
+| OBS-03 | 删除无消费方的 `lastPersistOk`；改用 `pendingSave`（有无未落盘改动，GamePage 进局时补写）与 `takeSaveNotice()`（关键节点写入失败的一次性提示，页面取走即清空）。 |
+
+- 新增单测 3 条：失败重试窗口内另一个写入成功时旧快照被丢弃（`writes = [500, 300]`，不会打回 500）、同帧连续写入只落最新快照（旧请求一次都不写）、扣费快照重试不重复扣（两次写入都是扣后值）。
+- 静态守卫同步更新：必须走 `SavePersister`、`lastPersistOk` 不得回流、局内必须消费 `spend.saved` 与 `takeSaveNotice()`。
 
 ## R2 缺陷修复对照
 

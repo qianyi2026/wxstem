@@ -1,10 +1,11 @@
 /**
- * 存档写入容错单测（R3）。
+ * 存档写入容错单测（R3 / R4）。
  *
  * 覆盖三条路径：
  * 1. 首次写入抛错、重试成功；
  * 2. 两次都抛错、不崩不抛；
  * 3. 失败后环境恢复、下一次写入成功。
+ * 以及并发保护（R4 OBS-02）与扣费不重复（R4 OBS-01）。
  * 并断言：内存态不丢、重试只重写同一份快照（不重复发奖/不重复计次）。
  *
  * 说明：GameContext 依赖 cc（经 AdConfig），无法在 Node 中直接实例化；
@@ -22,6 +23,10 @@ import {
 import type { PersistOutcome, SaveDataV1 } from '../core/src/index';
 
 const TODAY = '2026-12-23';
+
+function saveWithCoins(coins: number): SaveDataV1 {
+  return { ...createDefaultSave(TODAY), coins };
+}
 
 test('首次写入抛错后重试成功：内存态不丢，重试写同一份快照', async () => {
   const save = createDefaultSave(TODAY);
@@ -148,4 +153,86 @@ test('写入重试不会重复发奖：广告计数只加一次', async () => {
   assert.equal(writes[1]?.adDailyCount, 1);
   assert.equal(writes[0]?.adTotalUsed, 1);
   assert.equal(next.adDailyCount, 1);
+});
+
+test('R4 OBS-02：失败重试窗口内另一个写入成功，旧快照被丢弃不会打回', async () => {
+  const writes: number[] = [];
+  let failedOnce = false;
+  const retryGate: { signal?: () => void; release?: () => void } = {};
+  const retryStarted = new Promise<void>((resolve) => {
+    retryGate.signal = resolve;
+  });
+
+  const persister = new SavePersister(
+    async (save) => {
+      writes.push(save.coins);
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new Error('storage busy');
+      }
+    },
+    {
+      retryDelay: () => {
+        retryGate.signal?.();
+        return new Promise<void>((resolve) => {
+          retryGate.release = resolve;
+        });
+      },
+    },
+  );
+
+  // 旧请求（500）首次失败，卡在下一帧重试
+  const older = persister.persist(saveWithCoins(500));
+  await retryStarted;
+  // 重试窗口内来了新请求（300），并先成功落盘
+  const newer = persister.persist(saveWithCoins(300));
+  retryGate.release?.();
+  const [olderOutcome, newerOutcome] = await Promise.all([older, newer]);
+
+  // 旧快照被判定过期直接丢弃，不会在重试里把 300 打回 500
+  assert.equal(olderOutcome.superseded, true);
+  assert.equal(olderOutcome.ok, true);
+  assert.equal(newerOutcome.ok, true);
+  assert.equal(newerOutcome.superseded, undefined);
+  assert.deepEqual(writes, [500, 300]);
+});
+
+test('R4 OBS-02：同帧连续写入只落最新快照，旧请求一次都不写', async () => {
+  const writes: number[] = [];
+  const persister = new SavePersister(async (save) => {
+    writes.push(save.coins);
+  });
+
+  const older = persister.persist(saveWithCoins(500));
+  const newer = persister.persist(saveWithCoins(300));
+  const [olderOutcome, newerOutcome] = await Promise.all([older, newer]);
+
+  assert.equal(olderOutcome.superseded, true);
+  assert.equal(olderOutcome.attempts, 0);
+  assert.equal(newerOutcome.ok, true);
+  assert.deepEqual(writes, [300]);
+});
+
+test('R4 OBS-01：金币扣费快照写入重试不会重复扣费', async () => {
+  const base = createDefaultSave(TODAY);
+  const afterSpend: SaveDataV1 = { ...base, coins: base.coins - 30 };
+  const writes: number[] = [];
+  let attempts = 0;
+  const persister = new SavePersister(
+    async (save) => {
+      attempts += 1;
+      writes.push(save.coins);
+      if (attempts === 1) {
+        throw new Error('storage busy');
+      }
+    },
+    { retryDelay: async () => undefined },
+  );
+
+  const outcome = await persister.persist(afterSpend);
+
+  assert.equal(outcome.ok, true);
+  // 两次写的是同一份扣后快照（70），不会写成 100 - 30 - 30
+  assert.deepEqual(writes, [70, 70]);
+  assert.equal(afterSpend.coins, 70);
 });

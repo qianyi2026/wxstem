@@ -209,11 +209,13 @@ export class ResultPage extends Component {
     try {
       const ctx = GameContext.instance;
       const cost = degradeCost('revive');
-      if (!(await ctx.spendCoins(cost))) {
+      const spend = await ctx.spendCoins(cost);
+      if (!spend.ok) {
         this.render();
         this.toast('金币不足');
         return;
       }
+      // 落盘失败也不阻断复活；提示由 GamePage 进局时取走展示（R4 OBS-01）
       this.doRevive();
     } finally {
       this.actionLock.release();

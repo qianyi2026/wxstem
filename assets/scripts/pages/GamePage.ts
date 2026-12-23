@@ -74,11 +74,15 @@ export class GamePage extends Component {
     preloadMatchFx();
     const ctx = GameContext.instance;
 
-    // 上次落盘失败：进局前再试一次；仍失败只提示，不阻断开局（R3）
+    // 关键节点写入失败的一次性提示（复活/扣费后回到局内）与补写重试（R3 / R4）
+    const saveNotice = ctx.takeSaveNotice();
+    if (saveNotice) {
+      this.scheduleOnce(() => this.flash(saveNotice), 0.5);
+    }
     if (ctx.pendingSave) {
       void ctx.persist().then((saved) => {
-        if (!saved) {
-          this.scheduleOnce(() => this.flash('存档保存失败，奖励已保留，稍后自动重试'), 0.5);
+        if (!saved && !saveNotice) {
+          this.scheduleOnce(() => this.flash('存档保存失败，已保留，稍后自动重试'), 0.5);
         }
       });
     }
@@ -521,10 +525,11 @@ export class GamePage extends Component {
         fallbackCost: cost,
         onWatched: () => {
           this.adMaskOpen = false;
-          // 增益立即生效；落盘失败只提示不阻断，下次写入继续尝试（R3）
-          void ctx.recordAd(kind).then((saved) => {
-            if (!saved) {
-              this.scheduleOnce(() => this.flash('存档保存失败，奖励已保留，稍后自动重试'), 1.1);
+          // 增益立即生效；落盘失败只提示不阻断，下次写入继续尝试（R3 / R4）
+          void ctx.recordAd(kind).then(() => {
+            const notice = ctx.takeSaveNotice();
+            if (notice) {
+              this.scheduleOnce(() => this.flash(notice), 1.1);
             }
           });
           this.applyBoost(kind);
@@ -546,7 +551,7 @@ export class GamePage extends Component {
     await this.degradeBoost(kind);
   }
 
-  /** 广告不可用：金币降级（增益 30），不足则提示 */
+  /** 广告不可用：金币降级（增益 30），不足则提示；落盘失败只提示不回滚（R4 OBS-01） */
   private async degradeBoost(kind: RewardPlacement): Promise<void> {
     const ctx = GameContext.instance;
     const cost = degradeCost(kind);
@@ -554,10 +559,17 @@ export class GamePage extends Component {
       this.flash('广告暂不可用，金币不足');
       return;
     }
-    if (!(await ctx.spendCoins(cost))) {
+    const spend = await ctx.spendCoins(cost);
+    if (!spend.ok) {
       return;
     }
     this.applyBoost(kind);
+    if (spend.saved) {
+      this.flash(`花费 ${cost} 金币`);
+      return;
+    }
+    const notice = ctx.takeSaveNotice() ?? `花费 ${cost} 金币；存档保存失败，稍后自动重试`;
+    this.scheduleOnce(() => this.flash(notice), 1.1);
     this.flash(`花费 ${cost} 金币`);
   }
 

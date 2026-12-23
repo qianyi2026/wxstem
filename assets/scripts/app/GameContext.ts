@@ -41,6 +41,12 @@ export interface LevelResultData {
   readonly saveOk?: boolean;
 }
 
+/** 金币消费结果：ok=扣费是否成立；saved=扣费是否已落盘（false 时仅内存生效） */
+export interface SpendResult {
+  readonly ok: boolean;
+  readonly saved: boolean;
+}
+
 /** 最低环境（见 docs/wechat-api-compat.md）：微信 8.0.0 / 基础库 2.1.0（低于阈值只禁用广告，游戏可玩） */
 const MIN_WECHAT_VERSION = '8.0.0';
 const MIN_SDK_VERSION = '2.1.0';
@@ -80,13 +86,13 @@ export class GameContext {
   runRevived = false;
   /** 本局是否使用过局内道具（撤回/洗牌/移出；广告增益不计） */
   runItemUsed = false;
-  /** 最近一次落盘是否成功；false 表示改动只在内存，下一次写入会继续尝试 */
-  lastPersistOk = true;
-  /** 是否存在未落盘的改动（仅状态标记，不阻断游戏） */
+  /** 是否存在未落盘的改动（仅状态标记，不阻断游戏；下次写入继续尝试） */
   pendingSave = false;
 
-  /** 存档写入器：失败重试一次（下一帧），二次失败不抛错（R3） */
+  /** 存档写入器：失败重试一次（下一帧），过期请求丢弃（R3 / R4 OBS-02） */
   private readonly persister: SavePersister;
+  /** 关键节点写入失败的一次性提示，由页面取走展示（R4 OBS-01） */
+  private saveNotice: string | null = null;
 
   constructor(platform: PlatformAdapter = createPlatform()) {
     this.platform = platform;
@@ -129,17 +135,27 @@ export class GameContext {
   /**
    * 存档落盘：失败重试一次（下一帧），二次失败只回落到内存态并返回 false。
    * 不抛错、不回滚 saveData，下一次写入仍写全量快照，因此不会重复发奖。
+   * 被更新请求取代（superseded）时以更新那次的结果为准，不覆盖 pendingSave。
    */
   async persist(): Promise<boolean> {
     const outcome = await this.persister.persist(this.saveData);
-    this.lastPersistOk = outcome.ok;
-    this.pendingSave = !outcome.ok;
+    if (!outcome.superseded) {
+      this.pendingSave = !outcome.ok;
+    }
     this.analytics.track('save_write', {
       level: this.saveData.unlockedLevel,
       ok: outcome.ok,
       attempts: outcome.attempts,
+      superseded: outcome.superseded === true,
     });
     return outcome.ok;
+  }
+
+  /** 取走一次性的写入失败提示（页面展示后清空）；没有则返回 null */
+  takeSaveNotice(): string | null {
+    const notice = this.saveNotice;
+    this.saveNotice = null;
+    return notice;
   }
 
   /** 页面进入埋点：首版 Noop，不会上报 */
@@ -236,7 +252,11 @@ export class GameContext {
       adTotalUsed: this.saveData.adTotalUsed + 1,
     };
     this.analytics.track('ad_result', { placement: kind, total: this.runAds.total });
-    return this.persist();
+    const saved = await this.persist();
+    if (!saved) {
+      this.saveNotice = '存档保存失败，奖励已保留，稍后自动重试';
+    }
+    return saved;
   }
 
   /** 标记本局使用过道具（影响星级条件 B；广告增益不调用） */
@@ -245,15 +265,19 @@ export class GameContext {
   }
 
   /**
-   * 金币降级消费：不足时返回 false，且不落盘。
-   * 落盘失败不回滚内存扣费（不阻断继续游戏），由 lastPersistOk 标记。
+   * 金币降级消费：不足时返回 ok=false，且不落盘。
+   * 落盘失败不回滚内存扣费（不阻断继续游戏），saved=false 由页面做非阻断提示；
+   * 重试只重写同一份扣后快照，不会重复扣费（R4 OBS-01）。
    */
-  async spendCoins(amount: number): Promise<boolean> {
+  async spendCoins(amount: number): Promise<SpendResult> {
     if (this.saveData.coins < amount) {
-      return false;
+      return { ok: false, saved: true };
     }
-    await this.replaceSave({ ...this.saveData, coins: this.saveData.coins - amount });
-    return true;
+    const saved = await this.replaceSave({ ...this.saveData, coins: this.saveData.coins - amount });
+    if (!saved) {
+      this.saveNotice = '存档保存失败，扣费已保留，稍后自动重试';
+    }
+    return { ok: true, saved };
   }
 
   /** 消耗一个库存道具；落盘失败同样保留内存结果 */
