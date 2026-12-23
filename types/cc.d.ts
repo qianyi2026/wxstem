@@ -23,6 +23,8 @@ declare module 'cc' {
     scheduleOnce(callback: () => void, delay?: number): void;
   }
 
+  export class BlockInputEvents {}
+
   export class Node {
     constructor(name?: string);
     name: string;

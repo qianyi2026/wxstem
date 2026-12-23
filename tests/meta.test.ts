@@ -6,8 +6,16 @@ import {
   DEGRADE_COSTS,
   MemoryAnalytics,
   NoopAnalytics,
+  ActionLock,
   completeLevel,
   createDefaultSave,
+  failSlotHint,
+  paginatePrivacySections,
+  planAdOutcome,
+  shouldConfirmLeave,
+  starStates,
+  validateAdsConfig,
+  validatePrivacyDocument,
   emptyRunAdUsage,
   evaluateAd,
   normalizeDaily,
@@ -157,4 +165,69 @@ test('埋点：默认 Noop 不上报，缓冲实现达到上限自动下发', ()
   analytics.track('level_start', { level: 1 });
   assert.equal(sink.events.length, 2);
   assert.equal(analytics.pending, 0);
+});
+
+test('ActionLock：并发/同帧重复调用只执行一次', async () => {
+  const lock = new ActionLock();
+  let runs = 0;
+  const gate: { release?: () => void } = {};
+  const first = lock.run(
+    () =>
+      new Promise<void>((resolve) => {
+        runs += 1;
+        gate.release = resolve;
+      }),
+  );
+  const second = lock.run(async () => {
+    runs += 1;
+  });
+  assert.equal(await second, undefined);
+  assert.equal(lock.isLocked, true);
+  gate.release?.();
+  await first;
+  assert.equal(runs, 1);
+  assert.equal(lock.isLocked, false);
+});
+
+test('D-01 广告结果策略：未看完不扣费，不可用且金币足够才走兜底', () => {
+  assert.equal(planAdOutcome('watched', 0, 50), 'grant');
+  assert.equal(planAdOutcome('closed', 999, 50), 'retry');
+  assert.equal(planAdOutcome('unavailable', 50, 50), 'charge_coins');
+  assert.equal(planAdOutcome('unavailable', 49, 50), 'retry');
+});
+
+test('D-04/D-05/D-08/D-12：离开确认、失败文案与星级点亮状态', () => {
+  assert.equal(shouldConfirmLeave('playing'), true);
+  assert.equal(shouldConfirmLeave('won'), false);
+  assert.equal(shouldConfirmLeave('lost'), false);
+  assert.equal(failSlotHint(7), '收纳槽放满 7 个就结束本局');
+  assert.equal(failSlotHint(10), '收纳槽放满 10 个就结束本局');
+  assert.deepEqual(starStates(1), [true, false, false]);
+  assert.deepEqual(starStates(2), [true, true, false]);
+  assert.deepEqual(starStates(3), [true, true, true]);
+  assert.deepEqual(starStates(0), [false, false, false]);
+});
+
+test('D-02 广告位配置校验：空值提示、mock 拒绝、合法配置通过', () => {
+  const empty = validateAdsConfig({ revive: '', boost: '' });
+  assert.equal(empty.ok, false);
+  assert.equal(empty.issues.length >= 2, true);
+  assert.deepEqual(empty.config, { revive: '', boost: '' });
+
+  const mocked = validateAdsConfig({ revive: 'mock-revive', boost: 'adunit-boost' });
+  assert.equal(mocked.issues.some((issue) => issue.includes('mock-')), true);
+
+  const valid = validateAdsConfig({ revive: 'adunit-revive', boost: 'adunit-boost' });
+  assert.deepEqual(valid, { ok: true, issues: [], config: { revive: 'adunit-revive', boost: 'adunit-boost' } });
+});
+
+test('正式隐私文案：13 个分节、四种 block 类型齐全且校验通过', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const raw = JSON.parse(await readFile(new URL('../configs/privacy.json', import.meta.url), 'utf8')) as unknown;
+  const result = validatePrivacyDocument(raw);
+  assert.equal(result.ok, true);
+  assert.equal(result.sectionCount, 13);
+  assert.deepEqual(result.blockTypes, ['list', 'note', 'paragraph', 'table']);
+  const doc = raw as { sections: Array<{ title: string; blocks: unknown[] }> };
+  assert.equal(paginatePrivacySections(doc.sections as never, 1).length, 13);
 });

@@ -41,15 +41,18 @@ test('R1 D-02/D-06：广告位与隐私文案走配置文件且结构完整', ()
 
   const privacy = JSON.parse(readFileSync(path.join(ROOT, 'configs/privacy.json'), 'utf8')) as {
     title?: string;
-    updatedAt?: string;
-    sections?: Array<{ heading?: string; lines?: string[] }>;
+    meta?: { updatedDate?: string };
+    sections?: Array<{ title?: string; blocks?: Array<{ type?: string }> }>;
   };
   assert.equal(typeof privacy.title, 'string');
-  assert.equal(typeof privacy.updatedAt, 'string');
-  assert.ok((privacy.sections?.length ?? 0) > 0);
+  assert.equal(typeof privacy.meta?.updatedDate, 'string');
+  assert.equal(privacy.sections?.length, 13);
   for (const section of privacy.sections ?? []) {
-    assert.equal(typeof section.heading, 'string');
-    assert.ok((section.lines?.length ?? 0) > 0);
+    assert.equal(typeof section.title, 'string');
+    assert.ok((section.blocks?.length ?? 0) > 0);
+    for (const block of section.blocks ?? []) {
+      assert.ok(['paragraph', 'list', 'note', 'table'].includes(block.type ?? ''));
+    }
   }
 });
 
@@ -59,4 +62,18 @@ test('R1 D-11：verify 首步自动 sync，快照可直接跑通前置步骤', (
   };
   assert.match(pkg.scripts?.verify ?? '', /^npm run sync &&/);
   assert.equal(pkg.scripts?.prebuild, 'node tools/sync-shared.mjs');
+});
+
+test('R2 D-16：广告/确认/隐私遮罩都调用 blockInput 拦截穿透', () => {
+  const files = [
+    'assets/scripts/ui/AdMask.ts',
+    'assets/scripts/ui/ConfirmDialog.ts',
+    'assets/scripts/pages/SettingsPage.ts',
+  ];
+  for (const file of files) {
+    const source = readFileSync(path.join(ROOT, file), 'utf8');
+    assert.ok(source.includes('blockInput('), `${file} 缺少 blockInput`);
+  }
+  const kit = readFileSync(path.join(ROOT, 'assets/scripts/ui/UiKit.ts'), 'utf8');
+  assert.ok(kit.includes('BlockInputEvents'), 'UiKit 应使用 BlockInputEvents');
 });

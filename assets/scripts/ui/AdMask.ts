@@ -5,11 +5,12 @@
  * - 三态结果：watched 发奖 / closed 不发奖不扣费 / unavailable 提示兜底（R1 D-01）。
  */
 import { Node } from 'cc';
+import { planAdOutcome } from '../generated/core/index';
 import type { RewardPlacement } from '../generated/core/index';
 import { GameContext } from '../app/GameContext';
 import { isRealAdUnit } from '../app/AdConfig';
 import type { RewardedStatus } from '../generated/platform/index';
-import { COLORS, canvasRoot, makeButton, makeLabel, makeRect } from './UiKit';
+import { COLORS, blockInput, canvasRoot, makeButton, makeLabel, makeRect } from './UiKit';
 
 export interface AdMaskFallback {
   readonly label: string;
@@ -23,6 +24,8 @@ export interface AdMaskOptions {
   readonly adUnitId: string;
   readonly onWatched: () => void;
   readonly fallback?: AdMaskFallback;
+  /** 金币兜底价格，用于判断余额是否足够 */
+  readonly fallbackCost?: number;
   readonly onClose?: () => void;
 }
 
@@ -46,6 +49,7 @@ export async function playRewardedStatus(adUnitId: string): Promise<RewardedStat
 export function openAdMask(options: AdMaskOptions): Node {
   const root = canvasRoot();
   const layer = makeRect(root, 'ad-mask', 720, 1280, 0, 0, COLORS.overlay);
+  blockInput(layer);
   const panel = makeRect(layer, 'ad-panel', 600, 640, 0, 0, COLORS.card, 24);
   makeLabel(panel, options.title, 36, COLORS.primaryDark, 0, 250);
   makeLabel(panel, options.desc, 22, COLORS.muted, 0, 195, 540);
@@ -100,10 +104,15 @@ export function openAdMask(options: AdMaskOptions): Node {
       status.string = '广告未看完，本次不消耗次数与金币';
       return;
     }
-    if (fallbackNode) {
-      fallbackNode.active = true;
+    const action = planAdOutcome(result, GameContext.instance.saveData.coins, options.fallbackCost ?? Number.POSITIVE_INFINITY);
+    if (action === 'charge_coins') {
+      if (fallbackNode) {
+        fallbackNode.active = true;
+      }
+      status.string = '广告暂不可用，请使用下方金币入口';
+      return;
     }
-    status.string = options.fallback ? '广告暂不可用，请使用下方金币入口' : '广告暂不可用，请稍后再试';
+    status.string = options.fallback ? '广告暂不可用，且金币不足，请稍后再试' : '广告暂不可用，请稍后再试';
   }
 
   return layer;

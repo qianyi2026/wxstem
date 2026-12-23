@@ -1,10 +1,13 @@
 import { _decorator, Component, JsonAsset, Node, director, resources, tween, Vec3 } from 'cc';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
+import { paginatePrivacySections } from '../generated/core/index';
+import type { PrivacyBlock, PrivacyDocument, PrivacySection } from '../generated/core/index';
 import { Feedback } from '../app/Feedback';
 import { loadedArtCount } from '../ui/PatternArt';
 import {
   COLORS,
+  blockInput,
   canvasRoot,
   clearChildren,
   makeBackground,
@@ -23,6 +26,9 @@ const { ccclass } = _decorator;
 @ccclass('SettingsPage')
 export class SettingsPage extends Component {
   private content: Node | null = null;
+  private privacyDoc: PrivacyDocument | null = null;
+  private privacyPage = 0;
+  private privacyBody: Node | null = null;
 
   start(): void {
     const ctx = GameContext.instance;
@@ -106,34 +112,118 @@ export class SettingsPage extends Component {
     ctx.analytics.track('privacy_click');
     const root = canvasRoot();
     const layer = makeRect(root, 'privacy-mask', 720, 1280, 0, 0, COLORS.overlay);
-    const panel = makeRect(layer, 'privacy-panel', 640, 980, 0, 0, COLORS.card, 24);
-    makeLabel(panel, '隐私政策', 38, COLORS.primaryDark, 0, 440);
-    const body = makeNode(panel, 'privacy-body', 600, 780, 0, -20);
+    blockInput(layer);
+    const panel = makeRect(layer, 'privacy-panel', 660, 1100, 0, 0, COLORS.card, 24);
+    makeLabel(panel, '隐私政策', 36, COLORS.primaryDark, 0, 510);
+    this.privacyBody = makeNode(panel, 'privacy-body', 620, 860, 0, 40);
+    this.privacyPage = 0;
+    makeButton(panel, '上一页', 170, 60, -200, -500, () => this.turnPrivacyPage(-1), COLORS.primaryDark);
+    makeButton(panel, '下一页', 170, 60, 0, -500, () => this.turnPrivacyPage(1), COLORS.primaryDark);
+    makeButton(panel, '关闭', 170, 60, 200, -500, () => layer.destroy(), COLORS.muted);
 
     resources.load('configs/privacy', JsonAsset, (err, asset) => {
-      if (body && body.isValid) {
-        clearChildren(body);
-        const config = !err && asset ? (asset.json as PrivacyConfig | null) : null;
-        this.renderPrivacy(body, config);
-      }
+      const raw = !err && asset ? asset.json : null;
+      const doc = (raw as PrivacyDocument | null) ?? null;
+      this.privacyDoc = doc && Array.isArray(doc.sections) ? doc : FALLBACK_PRIVACY;
+      this.privacyPage = 0;
+      this.renderPrivacyPage();
     });
-    makeButton(panel, '关闭', 300, 70, 0, -455, () => layer.destroy(), COLORS.primaryDark);
   }
 
-  private renderPrivacy(body: Node, config: PrivacyConfig | null): void {
-    const data = config ?? FALLBACK_PRIVACY;
-    makeLabel(body, data.title, 26, COLORS.text, 0, 330, 580);
-    makeLabel(body, `更新日期：${data.updatedAt}`, 20, COLORS.muted, 0, 295, 580);
-    let y = 250;
-    for (const section of data.sections) {
-      makeLabel(body, section.heading, 22, COLORS.primaryDark, 0, y, 580);
-      y -= 32;
-      for (const line of section.lines) {
-        makeLabel(body, line, 20, COLORS.text, 0, y, 580);
-        y -= 28;
-      }
-      y -= 10;
+  private turnPrivacyPage(delta: number): void {
+    if (!this.privacyDoc) {
+      return;
     }
+    const pages = paginatePrivacySections(this.privacyDoc.sections, 1);
+    this.privacyPage = Math.min(pages.length - 1, Math.max(0, this.privacyPage + delta));
+    this.renderPrivacyPage();
+  }
+
+  private renderPrivacyPage(): void {
+    if (!this.privacyBody || !this.privacyBody.isValid || !this.privacyDoc) {
+      return;
+    }
+    clearChildren(this.privacyBody);
+    const pages = paginatePrivacySections(this.privacyDoc.sections, 1);
+    const page = pages[this.privacyPage] ?? [];
+    makeLabel(this.privacyBody, this.privacyDoc.title, 24, COLORS.text, 0, 400, 600);
+    const updated = this.privacyDoc.meta?.updatedDate ?? '待填写';
+    makeLabel(this.privacyBody, `更新日期：${updated}`, 18, COLORS.muted, 0, 372, 600);
+    makeLabel(
+      this.privacyBody,
+      `第 ${this.privacyPage + 1} / ${pages.length} 页`,
+      18,
+      COLORS.muted,
+      0,
+      346,
+      600,
+    );
+    let y = 310;
+    for (const section of page) {
+      y = this.renderPrivacySection(section, y);
+    }
+  }
+
+  private renderPrivacySection(section: PrivacySection, startY: number): number {
+    if (!this.privacyBody) {
+      return startY;
+    }
+    const body = this.privacyBody;
+    makeLabel(body, section.title, 22, COLORS.primaryDark, 0, startY, 600);
+    let y = startY - 32;
+    for (const block of section.blocks) {
+      y = this.renderPrivacyBlock(block, y);
+    }
+    return y - 10;
+  }
+
+  private renderPrivacyBlock(block: PrivacyBlock, startY: number): number {
+    if (!this.privacyBody) {
+      return startY;
+    }
+    const body = this.privacyBody;
+    let y = startY;
+    if (block.type === 'paragraph') {
+      for (const line of wrapText(block.text ?? '', 30)) {
+        makeLabel(body, line, 18, COLORS.text, 0, y, 600);
+        y -= 24;
+      }
+      return y - 8;
+    }
+    if (block.type === 'list') {
+      const items = block.items ?? [];
+      items.forEach((item, index) => {
+        const prefix = block.ordered === true ? `${index + 1}. ` : '• ';
+        const lines = wrapText(`${prefix}${item}`, 30);
+        lines.forEach((line) => {
+          makeLabel(body, line, 18, COLORS.text, 0, y, 600);
+          y -= 23;
+        });
+      });
+      return y - 8;
+    }
+    if (block.type === 'note') {
+      for (const line of wrapText(`提示：${block.text ?? ''}`, 29)) {
+        makeLabel(body, line, 18, COLORS.danger, 0, y, 600);
+        y -= 24;
+      }
+      return y - 8;
+    }
+    // table：表头 + 每行按「｜」拼接，超宽自动折行
+    const head = (block.head ?? []).join('｜');
+    if (head.length > 0) {
+      for (const line of wrapText(head, 38)) {
+        makeLabel(body, line, 15, COLORS.primaryDark, 0, y, 600);
+        y -= 21;
+      }
+    }
+    for (const row of block.rows ?? []) {
+      for (const line of wrapText(row.join('｜'), 38)) {
+        makeLabel(body, line, 15, COLORS.text, 0, y, 600);
+        y -= 21;
+      }
+    }
+    return y - 8;
   }
 
   private artStateText(): string {
@@ -151,24 +241,33 @@ export class SettingsPage extends Component {
   }
 }
 
-interface PrivacySection {
-  readonly heading: string;
-  readonly lines: readonly string[];
-}
-
-interface PrivacyConfig {
-  readonly title: string;
-  readonly updatedAt: string;
-  readonly sections: readonly PrivacySection[];
-}
-
 /** 配置缺失时的兜底文案：明确声明不采集、仅本地存储 */
-const FALLBACK_PRIVACY: PrivacyConfig = {
+const FALLBACK_PRIVACY: PrivacyDocument = {
   title: '叠宝石隐私保护指引',
-  updatedAt: '2026-12-23',
+  meta: { updatedDate: '2026-12-23' },
   sections: [
-    { heading: '一、我们收集的信息', lines: ['本游戏不收集、不上传任何个人信息。', '无账号体系，不要求授权登录。'] },
-    { heading: '二、信息的存储', lines: ['关卡进度、金币、道具与设置仅保存在本机。'] },
-    { heading: '三、你的权利', lines: ['卸载小游戏或清理微信缓存即可删除本地数据。'] },
+    {
+      id: 'fallback',
+      title: '一、我们收集的信息',
+      blocks: [
+        { type: 'paragraph', text: '本游戏不收集、不上传任何个人信息。无账号体系，不要求授权登录。' },
+        { type: 'list', ordered: false, items: ['关卡进度、金币、道具与设置仅保存在本机。', '卸载小游戏或清理微信缓存即可删除本地数据。'] },
+        { type: 'note', text: '本页为兜底文案，正式内容由 configs/privacy.json 提供。' },
+        { type: 'table', head: ['数据项', '是否上传'], rows: [['本地存档', '否']] },
+      ],
+    },
   ],
 };
+
+/** 按字符数折行，避免中文长句超出屏幕 */
+function wrapText(text: string, maxChars: number): string[] {
+  const value = text.trim();
+  if (value.length === 0) {
+    return [];
+  }
+  const lines: string[] = [];
+  for (let i = 0; i < value.length; i += maxChars) {
+    lines.push(value.slice(i, i + maxChars));
+  }
+  return lines;
+}

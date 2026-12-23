@@ -1,5 +1,5 @@
 import { _decorator, Component, Graphics, Node, director, tween, Vec3 } from 'cc';
-import { DEFAULT_AD_RULES, degradeCost, evaluateAd } from '../generated/core/index';
+import { ActionLock, DEFAULT_AD_RULES, degradeCost, evaluateAd, failSlotHint, starStates } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
 import { Feedback } from '../app/Feedback';
@@ -25,6 +25,7 @@ export class ResultPage extends Component {
   private content: Node | null = null;
   private adDenied = false;
   private busy = false;
+  private readonly actionLock = new ActionLock();
 
   start(): void {
     const ctx = GameContext.instance;
@@ -103,11 +104,11 @@ export class ResultPage extends Component {
 
   /** 三颗星逐颗点亮，未达成用描边态（R-02 展示口径） */
   private renderStars(panel: Node, stars: number): void {
-    const filled = Math.max(1, Math.min(3, stars));
+    const states = starStates(stars);
     for (let i = 0; i < 3; i += 1) {
       const node = makeNode(panel, `star-${i}`, 54, 54, (i - 1) * 62, 145);
       const graphics = node.addComponent(Graphics);
-      const filledStar = i < filled;
+      const filledStar = states[i] === true;
       graphics.fillColor = COLORS.gold;
       graphics.strokeColor = filledStar ? COLORS.gold : COLORS.muted;
       graphics.lineWidth = 3;
@@ -126,7 +127,7 @@ export class ResultPage extends Component {
     makeLabel(panel, `本局步数 ${moves}`, 28, COLORS.text, 0, 110);
     const capacity = ctx.game?.capacity ?? 7;
     makeLabel(panel, `槽位 ${ctx.game ? `${ctx.game.tray.length}/${capacity}` : '满'}`, 24, COLORS.muted, 0, 60);
-    makeLabel(panel, `收纳槽放满 ${capacity} 个就结束本局`, 20, COLORS.muted, 0, 10);
+    makeLabel(panel, failSlotHint(capacity), 20, COLORS.muted, 0, 10);
     makeLabel(panel, '再试一次，或者用一次复活继续', 22, COLORS.primaryDark, 0, -55, 560);
 
     const revived = ctx.runRevived || ctx.runAds.revive >= DEFAULT_AD_RULES.revivePerRun;
@@ -155,12 +156,13 @@ export class ResultPage extends Component {
   }
 
   private reviveByAd(): void {
-    if (this.busy) {
+    if (this.busy || !this.actionLock.tryAcquire()) {
       return;
     }
     const ctx = GameContext.instance;
     const decision = evaluateAd('revive', ctx.runAds, ctx.dailyAds, ctx.today);
     if (!ctx.canShowAd('revive') || !decision.allowed) {
+      this.actionLock.release();
       this.adDenied = true;
       this.render();
       this.toast(decision.reason === 'daily_limit' ? '今日广告次数已用完' : '广告暂不可用');
@@ -173,27 +175,42 @@ export class ResultPage extends Component {
       title: '看视频 · 复活',
       desc: '完整观看后清空收纳槽 3 格，继续本局',
       adUnitId: ctx.adUnitId('revive'),
+      fallbackCost: cost,
       onWatched: () => {
         ctx.recordAd('revive');
+        this.actionLock.release();
         this.doRevive();
       },
-      fallback: { label: `花 ${cost} 金币复活`, onSelect: () => void this.reviveByCoins() },
-      onClose: () => this.render(),
+      fallback: {
+        label: `花 ${cost} 金币复活`,
+        onSelect: () => {
+          this.actionLock.release();
+          void this.reviveByCoins();
+        },
+      },
+      onClose: () => {
+        this.actionLock.release();
+        this.render();
+      },
     });
   }
 
   private async reviveByCoins(): Promise<void> {
-    if (this.busy) {
+    if (this.busy || !this.actionLock.tryAcquire()) {
       return;
     }
-    const ctx = GameContext.instance;
-    const cost = degradeCost('revive');
-    if (!(await ctx.spendCoins(cost))) {
-      this.render();
-      this.toast('金币不足');
-      return;
+    try {
+      const ctx = GameContext.instance;
+      const cost = degradeCost('revive');
+      if (!(await ctx.spendCoins(cost))) {
+        this.render();
+        this.toast('金币不足');
+        return;
+      }
+      this.doRevive();
+    } finally {
+      this.actionLock.release();
     }
-    this.doRevive();
   }
 
   private doRevive(): void {

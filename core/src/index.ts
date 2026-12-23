@@ -110,4 +110,11 @@ export { SHOP_ITEMS, consumeItem, findShopItem, itemCount, purchaseItem } from '
 export type { PurchaseResult, ShopItem, ShopRejectReason } from './meta/shop';
 
 export { BufferedAnalytics, MemoryAnalytics, NoopAnalytics } from './meta/analytics';
+export { ActionLock } from './meta/action-lock';
+export { validateAdsConfig } from './meta/ads-config';
+export type { AdsConfigShape, AdsConfigValidation } from './meta/ads-config';
+export { failSlotHint, planAdOutcome, shouldConfirmLeave, starStates } from './meta/ui-policy';
+export { paginatePrivacySections, validatePrivacyDocument } from './meta/privacy';
+export type { PrivacyBlock, PrivacyBlockType, PrivacyDocument, PrivacySection, PrivacyValidation } from './meta/privacy';
+export type { AdOutcomeAction, RewardedOutcome } from './meta/ui-policy';
 export type { Analytics, AnalyticsEvent, AnalyticsEventName, AnalyticsSink } from './meta/analytics';

@@ -1,5 +1,5 @@
 import { _decorator, Component, Node, director, tween, Vec3 } from 'cc';
-import { SHOP_ITEMS, itemCount, purchaseItem } from '../generated/core/index';
+import { ActionLock, SHOP_ITEMS, itemCount, purchaseItem } from '../generated/core/index';
 import type { ShopItem } from '../generated/core/index';
 import { SceneRoutes } from '../app/SceneRoutes';
 import { GameContext } from '../app/GameContext';
@@ -24,6 +24,7 @@ const { ccclass } = _decorator;
 @ccclass('ShopPage')
 export class ShopPage extends Component {
   private content: Node | null = null;
+  private readonly purchaseLock = new ActionLock();
 
   start(): void {
     const ctx = GameContext.instance;
@@ -75,6 +76,18 @@ export class ShopPage extends Component {
   }
 
   private async buy(item: ShopItem): Promise<void> {
+    // 同帧重复点击只生效一次（R2 D-17）
+    if (!this.purchaseLock.tryAcquire()) {
+      return;
+    }
+    try {
+      await this.purchase(item);
+    } finally {
+      this.purchaseLock.release();
+    }
+  }
+
+  private async purchase(item: ShopItem): Promise<void> {
     const ctx = GameContext.instance;
     const result = purchaseItem(ctx.saveData, item.id);
     if (!result.ok) {

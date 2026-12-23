@@ -3,7 +3,7 @@
  * 不切换场景，只覆盖当前页面。
  */
 import { Node } from 'cc';
-import { COLORS, canvasRoot, makeButton, makeLabel, makeRect } from './UiKit';
+import { COLORS, blockInput, canvasRoot, makeButton, makeLabel, makeRect } from './UiKit';
 
 export interface ConfirmOptions {
   readonly title: string;
@@ -17,6 +17,7 @@ export interface ConfirmOptions {
 export function showConfirm(options: ConfirmOptions): Node {
   const root = canvasRoot();
   const layer = makeRect(root, 'confirm-mask', 720, 1280, 0, 0, COLORS.overlay);
+  blockInput(layer);
   const panel = makeRect(layer, 'confirm-panel', 580, 360, 0, 0, COLORS.card, 24);
   makeLabel(panel, options.title, 36, COLORS.primaryDark, 0, 110);
   makeLabel(panel, options.message, 24, COLORS.muted, 0, 40, 500);

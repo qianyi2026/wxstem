@@ -133,6 +133,7 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 - 广告不可用（无填充 / 5s 超时 / 基础库过低）时走金币降级：复活 50、增益 30；金币不足则回到「重试本关 / 返回首页」；
 - 局内只展示增益剩余 N/2；每日次数耗尽仅 toast 提示；
 - 广告位 ID 从 `configs/ads.json`（镜像到 `assets/resources/configs/ads.json`）读取，`revive` / `boost` 各一个字段；**留空时广告入口置灰并走金币/道具兜底，不报错不卡死**；
+- 填写方式：在微信后台「流量主 → 广告位管理」创建激励视频广告位，把 ID 填入 `configs/ads.json` 对应字段（例如 `{"revive":"adunit-xxxxxxxx","boost":"adunit-yyyyyyyy"}`），执行 `npm run sync` 后重新构建；启动时会校验配置，空值/`mock-` 只打印告警并在启动页提示，不阻断进入游戏；
 - 激励视频三态：`watched` 发奖并计次、`closed` 不发奖不扣币不占额度、`unavailable` 才切金币降级；
 - 广告以遮罩层出现（[AdMask.ts](assets/scripts/ui/AdMask.ts)），不切换场景；无内置自测页、无「模拟播放」入口。
 
@@ -141,7 +142,7 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 - 仅本地单键 `save_v1`，不跨端；字段含 `version`、`levelProgress`（内部名 `unlockedLevel`）、`coins`、`levelStars[40]`、`levelFirstClear[40]`、`levels`（明细）、`items{undo,shuffle,remove}`、`tutorialDone`、`adDailyDate`、`adDailyCount`、`adTotalUsed`、`settings{sound,vibrate}`；
 - 越界钳制：关卡 [1,40]、金币 [0,999999]、每日 [0,20]、道具 [0,99]、星级 [0,3]；
 - **首版零采集、零上报**：`GameContext.analytics` 使用 `NoopAnalytics`，保留全部埋点调用接口但不做任何上报；无远端配置、无云存档、无第三方统计；
-- 隐私声明：本游戏不收集、不上传任何个人信息，所有进度仅保存在本机；设置页「隐私政策」打开可配置的真实政策页（`configs/privacy.json`，含标题、更新日期与分节文案，配置缺失时使用内置兜底文案）。
+- 隐私声明：本游戏不收集、不上传任何个人信息，所有进度仅保存在本机；设置页「隐私政策」打开可配置的真实政策页（`configs/privacy.json`，当前为正式 `compliance/privacy.json` 的 13 个分节，支持 paragraph / list / note / table 四种块，每页一节分页展示；配置缺失时使用内置兜底文案）。
 
 ## 页面
 
@@ -183,7 +184,7 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 
 - `npm run typecheck`：通过（core / platform / tools / tests）；
 - `npm run typecheck:assets`：通过（页面脚本 + 最小 cc 声明）；
-- `npm test`：62 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、广告位/隐私配置守卫、附录 A 与 R-01 对账）；
+- `npm test`：73 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、D-15 复活自校验、D-16 遮罩拦截、D-17 节流锁、微信激励视频三态、广告配置/隐私文档校验、附录 A 与 R-01 对账）；
 - `npm run levels:check`：40/40 通过，方块数 48–96、K 4–9、层数 2–4、遮挡 25%–63%；
 - `npm run sync` / `sync:check`：镜像一致（`verify` 首步会自动 sync，交付快照已带 sync 产物）；
 - `npm run art:sync`：接入 26 张正式素材（9 棋盘 + 9 收纳槽 + 8 消除帧）；
@@ -196,6 +197,17 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 - 真机表现、主包体积、冷启动、5 秒广告超时：无构建产物与微信开发者工具；
 - 真实广告位与激励视频回调：`configs/ads.json` 仍为空，需填微信后台真实广告位 ID 后真机验证；当前广告入口按配置缺失置灰并走金币/道具兜底；
 - 场景文件为手写占位，未在编辑器中打开验证。
+
+## R2 缺陷修复对照
+
+| 编号 | 处理 |
+| --- | --- |
+| D-15 | `StackGame.revive()` 内部维护 `reviveUsed`，每局最多 1 次；重复调用返回 `ok:false` 且不改槽位、不计步数，不依赖 UI 拦截 |
+| D-16 | `AdMask` / `ConfirmDialog` / 隐私遮罩统一调用 `blockInput()`（`BlockInputEvents`）拦截穿透；另有静态单测校验三处遮罩均调用，真机验证方式见下 |
+| D-17 | 商店购买、局内道具、广告增益统一使用 `ActionLock` 节流，同帧重复点击只生效一次；广告遮罩额外用 `adMaskOpen` 防叠层 |
+| 隐私文案 | 已用 `compliance/privacy.json` 替换，13 个分节、paragraph/list/note/table 四种块全部支持，设置页分页渲染 |
+
+**D-16 穿透验证方式**：进入局内 → 点增益广告（或返回按钮/设置页隐私）打开遮罩 → 点击遮罩空白区与下层棋盘/按钮，均无响应；点遮罩内按钮正常响应。静态验证由 `tests/r1-guards.test.ts` 的「D-16 遮罩拦截」用例覆盖；真机（Creator 预览或微信开发者工具）需按上述步骤手验，本机无 Creator 未实测。
 
 ## R1 缺陷修复对照
 

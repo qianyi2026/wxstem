@@ -4,6 +4,8 @@ import {
   MAX_REMOVE_PER_RUN,
   MAX_SHUFFLE_PER_RUN,
   MAX_UNDO_PER_RUN,
+  ActionLock,
+  shouldConfirmLeave,
   degradeCost,
   evaluateAd,
   itemCount,
@@ -57,6 +59,10 @@ export class GamePage extends Component {
   private tutorialStep = 0;
   private lastTray: readonly TraySlot[] = [];
   private busy = false;
+  /** 道具/广告操作节流：同帧重复点击只生效一次（R2 D-17） */
+  private readonly actionLock = new ActionLock();
+  /** 广告遮罩是否已打开，防止重复点击叠层 */
+  private adMaskOpen = false;
 
   private traySlotSize = 64;
   private trayStep = 72;
@@ -122,7 +128,7 @@ export class GamePage extends Component {
 
   private leaveToHome(): void {
     Feedback.tap();
-    if (this.game && this.game.status === 'playing') {
+    if (this.game && shouldConfirmLeave(this.game.status)) {
       showConfirm({
         title: '退出本局？',
         message: '退出将丢失本局进度，已消除的方块不会保留',
@@ -367,6 +373,17 @@ export class GamePage extends Component {
   }
 
   private async useItem(item: 'undo' | 'remove'): Promise<void> {
+    if (!this.actionLock.tryAcquire()) {
+      return;
+    }
+    try {
+      await this.useItemInner(item);
+    } finally {
+      this.actionLock.release();
+    }
+  }
+
+  private async useItemInner(item: 'undo' | 'remove'): Promise<void> {
     // 动画期间（≤0.3s）点击直接丢弃；库存不足时点击无响应
     if (!this.game || this.game.status !== 'playing' || this.busy) {
       return;
@@ -438,6 +455,17 @@ export class GamePage extends Component {
   }
 
   private async useBoost(kind: RewardPlacement): Promise<void> {
+    if (!this.actionLock.tryAcquire()) {
+      return;
+    }
+    try {
+      await this.useBoostInner(kind);
+    } finally {
+      this.actionLock.release();
+    }
+  }
+
+  private async useBoostInner(kind: RewardPlacement): Promise<void> {
     const ctx = GameContext.instance;
     if (!this.game || this.game.status !== 'playing' || this.busy) {
       return;
@@ -471,18 +499,33 @@ export class GamePage extends Component {
       return;
     }
     if (ctx.canShowAd(kind)) {
+      if (this.adMaskOpen) {
+        return;
+      }
       const cost = degradeCost(kind);
+      this.adMaskOpen = true;
       openAdMask({
         placement: kind,
         title: kind === 'boost_shuffle' ? '看视频 · 洗牌' : '看视频 · 槽位 +3',
         desc: kind === 'boost_shuffle' ? '完整观看后重排场上剩余图案' : '完整观看后本局槽位上限提升到 10',
         adUnitId: ctx.adUnitId(kind),
+        fallbackCost: cost,
         onWatched: () => {
+          this.adMaskOpen = false;
           ctx.recordAd(kind);
           this.applyBoost(kind);
           this.flash(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
         },
-        fallback: { label: `花 ${cost} 金币继续`, onSelect: () => void this.degradeBoost(kind) },
+        fallback: {
+          label: `花 ${cost} 金币继续`,
+          onSelect: () => {
+            this.adMaskOpen = false;
+            void this.degradeBoost(kind);
+          },
+        },
+        onClose: () => {
+          this.adMaskOpen = false;
+        },
       });
       return;
     }

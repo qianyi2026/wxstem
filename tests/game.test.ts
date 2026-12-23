@@ -264,3 +264,27 @@ test('结算后禁止继续点击，也不可撤回/移出', () => {
   assert.equal(game.undoLastPick().ok, false);
   assert.equal(game.removeFromTray().ok, false);
 });
+
+test('D-15 复活 core 内自校验：每局仅 1 次，重复调用无副作用', () => {
+  const game = new StackGame(customLevel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4, 3));
+  for (let i = 0; i < 7; i += 1) {
+    game.click(`B${i}`, i * 100);
+  }
+  assert.equal(game.status, 'lost');
+  assert.equal(game.revive(3).ok, true);
+  assert.equal(game.reviveUsed, 1);
+  assert.equal(game.tray.length, 4);
+
+  for (let i = 7; i < 10; i += 1) {
+    game.click(`B${i}`, 2000 + i * 100);
+  }
+  assert.equal(game.status, 'lost');
+  const trayBefore = game.tray.length;
+  const actionsBefore = game.moves;
+  const second = game.revive(3);
+  assert.equal(second.ok, false);
+  assert.deepEqual(second.cleared, []);
+  assert.equal(game.tray.length, trayBefore);
+  assert.equal(game.moves, actionsBefore);
+  assert.equal(game.reviveUsed, 1);
+});

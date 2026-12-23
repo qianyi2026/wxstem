@@ -2,7 +2,7 @@
  * 代码化 UI 小工具：几何占位素材，正式图集导出后替换这里的绘制即可。
  * 交互主色 #178E85；图案按轮廓族区分，方便色弱玩家辨认。
  */
-import { Color, Graphics, Label, Node, UITransform, director } from 'cc';
+import { BlockInputEvents, Color, Graphics, Label, Node, UITransform, director } from 'cc';
 
 export const COLORS = {
   primary: new Color(0x17, 0x8e, 0x85, 255),
@@ -107,6 +107,11 @@ export function makeButton(
     node.on(Node.EventType.TOUCH_END, onTap, node);
   }
   return node;
+}
+
+/** 遮罩层拦截输入：阻止点击穿透到下层页面（R2 D-16） */
+export function blockInput(node: Node): void {
+  node.addComponent(BlockInputEvents);
 }
 
 export function makeBackground(parent: Node, color: Color = COLORS.bg): Node {

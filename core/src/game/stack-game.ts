@@ -110,6 +110,7 @@ export class StackGame {
   private removeUsedValue = 0;
   private shuffleUsedValue = 0;
   private revivedValue = false;
+  private reviveUsedValue = 0;
   private comboValue = 0;
   private maxComboValue = 0;
   private lastMatchAt: number | null = null;
@@ -183,6 +184,11 @@ export class StackGame {
   /** 本局是否使用过复活（复活后最高 1★） */
   get revived(): boolean {
     return this.revivedValue;
+  }
+
+  /** 本局已使用的复活次数（上限 1，core 内自校验） */
+  get reviveUsed(): number {
+    return this.reviveUsedValue;
   }
 
   /** 当前连击链路长度 */
@@ -299,7 +305,7 @@ export class StackGame {
    * 复活后本局最高 1★（revived 标记供星级判定使用）。
    */
   revive(clearCount = REVIVE_CLEAR_COUNT): ReviveResult {
-    if (this.statusValue !== 'lost') {
+    if (this.statusValue !== 'lost' || this.reviveUsedValue >= 1) {
       return { ok: false, cleared: [], events: [] };
     }
     if (this.traySlots.length < clearCount) {
@@ -322,6 +328,7 @@ export class StackGame {
     this.sortTray();
     this.statusValue = 'playing';
     this.revivedValue = true;
+    this.reviveUsedValue += 1;
     const events: GameEvent[] = [{ type: 'revive', cleared, traySize: this.traySlots.length }];
     return { ok: true, cleared, events };
   }
