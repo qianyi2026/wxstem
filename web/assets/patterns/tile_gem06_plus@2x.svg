@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192"><g>
+  <defs>
+    <linearGradient id="gb6" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5CA6E9"/>
+      <stop offset="1" stop-color="#478AC8"/>
+    </linearGradient>
+    <linearGradient id="gt6" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    
+  </defs>
+  <rect x="6" y="6" width="180" height="180" rx="46" fill="#DDE7EE"/>
+  <rect x="6" y="6" width="180" height="180" rx="46" fill="url(#gt6)"/>
+  <rect x="7" y="7" width="178" height="178" rx="45" fill="none" stroke="#A0CBF2" stroke-opacity="0.85" stroke-width="2"/>
+  <g fill="url(#gb6)" stroke="url(#gb6)" stroke-linecap="round">
+    <path d="M78,34 h36 a8,8 0 0 1 8,8 v28 h28 a8,8 0 0 1 8,8 v36 a8,8 0 0 1 -8,8 h-28 v28 a8,8 0 0 1 -8,8 h-36 a8,8 0 0 1 -8,-8 v-28 h-28 a8,8 0 0 1 -8,-8 v-36 a8,8 0 0 1 8,-8 h28 v-28 a8,8 0 0 1 8,-8 Z"/>
+  </g>
+  <g fill="url(#gt6)" stroke="none" opacity="0.6">
+    <path d="M78,34 h36 a8,8 0 0 1 8,8 v28 h28 a8,8 0 0 1 8,8 v36 a8,8 0 0 1 -8,8 h-28 v28 a8,8 0 0 1 -8,8 h-36 a8,8 0 0 1 -8,-8 v-28 h-28 a8,8 0 0 1 -8,-8 v-36 a8,8 0 0 1 8,-8 h28 v-28 a8,8 0 0 1 8,-8 Z"/>
+  </g>
+</g></svg>

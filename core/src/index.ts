@@ -120,3 +120,17 @@ export { paginatePrivacySections, validatePrivacyDocument } from './meta/privacy
 export type { PrivacyBlock, PrivacyBlockType, PrivacyDocument, PrivacySection, PrivacyValidation } from './meta/privacy';
 export type { AdOutcomeAction, RewardedOutcome } from './meta/ui-policy';
 export type { Analytics, AnalyticsEvent, AnalyticsEventName, AnalyticsSink } from './meta/analytics';
+export {
+  COLLECTION_ITEMS,
+  COLLECTION_MAX_COUNT,
+  COLLECTION_STAR_THRESHOLDS,
+  COLLECTION_VERSION,
+  collectionIdOf,
+  collectionStars,
+  collectionSummary,
+  collectionUnlockedCount,
+  createEmptyCollection,
+  parseCollection,
+  recordCollectionRun,
+} from './meta/collection';
+export type { CollectionData, CollectionItem, CollectionMeta, CollectionRunResult, CollectionSummary } from './meta/collection';

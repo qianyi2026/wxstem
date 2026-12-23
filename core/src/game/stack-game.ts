@@ -114,6 +114,8 @@ export class StackGame {
   private comboValue = 0;
   private maxComboValue = 0;
   private lastMatchAt: number | null = null;
+  /** 本局各图案的消除数（图鉴累计用，复活/移出不计） */
+  private readonly patternClears = new Map<number, number>();
 
   constructor(level: LevelConfig, baseSlots = BASE_SLOTS) {
     this.level = level;
@@ -192,6 +194,11 @@ export class StackGame {
   }
 
   /** 当前连击链路长度 */
+  /** 本局各图案已消除数量（只读，供图鉴结算） */
+  get patternClearCounts(): ReadonlyMap<number, number> {
+    return this.patternClears;
+  }
+
   get combo(): number {
     return this.comboValue;
   }
@@ -277,6 +284,7 @@ export class StackGame {
       }
       const matchedIds = this.takeSlotsOf(pattern, 3).map((slot) => slot.blockId);
       this.matchedValue += 1;
+      this.patternClears.set(pattern, (this.patternClears.get(pattern) ?? 0) + matchedIds.length);
       this.recordMatch(now);
       events.push({ type: 'match', pattern, blockIds: matchedIds });
       matched = true;

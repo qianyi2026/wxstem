@@ -8,6 +8,8 @@
  * - 单局广告计数与 +3 槽 buff 不落盘。
  */
 import { normalizeDaily } from './ads';
+import { createEmptyCollection, parseCollection } from './collection';
+import type { CollectionData } from './collection';
 import {
   INITIAL_COINS,
   INITIAL_ITEMS,
@@ -68,6 +70,8 @@ export interface SaveDataV1 {
   readonly items: ItemInventory;
   /** 新手引导是否已完成（仅首装第一次进第 1 关出现） */
   readonly tutorialDone: boolean;
+  /** 杂货图鉴（方案 C：首见解锁 + 累计次数算星；缺失时初始化为空） */
+  readonly collection: CollectionData;
 }
 
 export function createDefaultSave(today: string): SaveDataV1 {
@@ -85,6 +89,7 @@ export function createDefaultSave(today: string): SaveDataV1 {
     settings: { sound: true, vibrate: true },
     items: { ...INITIAL_ITEMS },
     tutorialDone: false,
+    collection: createEmptyCollection(),
   };
 }
 
@@ -193,6 +198,8 @@ export function parseSave(raw: unknown, today: string, maxLevel = 40): SaveDataV
       remove: toItemCount(itemsRaw.remove, defaults.items.remove),
     },
     tutorialDone: data.tutorialDone === true,
+    // 老存档无 collection：初始化为空，不回填历史次数
+    collection: parseCollection(data.collection),
   };
 }
 

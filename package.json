@@ -26,10 +26,13 @@
     "size:gate": "node tools/build-size-gate/check.mjs",
     "size:gate:require": "node tools/build-size-gate/check.mjs --require",
     "verify": "npm run sync && npm run typecheck && npm run typecheck:assets && npm run test && npm run levels:check && npm run size:gate",
+    "web:build": "node tools/build-web.mjs",
+    "web:selftest": "node tools/web-selftest.mjs",
     "prebuild": "node tools/sync-shared.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "esbuild": "^0.28.2",
     "typescript": "5.9.3"
   }
 }
