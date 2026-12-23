@@ -184,7 +184,7 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 
 - `npm run typecheck`：通过（core / platform / tools / tests）；
 - `npm run typecheck:assets`：通过（页面脚本 + 最小 cc 声明）；
-- `npm test`：73 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、D-15 复活自校验、D-16 遮罩拦截、D-17 节流锁、微信激励视频三态、广告配置/隐私文档校验、附录 A 与 R-01 对账）；
+- `npm test`：78 个用例全部通过（含复活算法、判定顺序、+3 不可叠加、R-03 撤回/移出/洗牌上限、R-02 星级四态与连击、广告三态与降级、经济与商店、存档 levelProgress 与钳制、D-15 复活自校验、D-16 遮罩拦截、D-17 节流锁、R3 存档写入重试与不重复发奖、微信激励视频三态、广告配置/隐私文档校验、附录 A 与 R-01 对账）；
 - `npm run levels:check`：40/40 通过，方块数 48–96、K 4–9、层数 2–4、遮挡 25%–63%；
 - `npm run sync` / `sync:check`：镜像一致（`verify` 首步会自动 sync，交付快照已带 sync 产物）；
 - `npm run art:sync`：接入 26 张正式素材（9 棋盘 + 9 收纳槽 + 8 消除帧）；
@@ -197,6 +197,29 @@ npm run levels:gen   # 固定种子按附录 A 重生成 40 关
 - 真机表现、主包体积、冷启动、5 秒广告超时：无构建产物与微信开发者工具；
 - 真实广告位与激励视频回调：`configs/ads.json` 仍为空，需填微信后台真实广告位 ID 后真机验证；当前广告入口按配置缺失置灰并走金币/道具兜底；
 - 场景文件为手写占位，未在编辑器中打开验证。
+
+## R3 存档写入容错
+
+`GameContext.persist()` 不再直接 `await storage.set`，改为走 [SavePersister](core/src/meta/persistence.ts)（纯 TS，可在 Node 单测）：
+
+- 每次写入包 `try/catch`，失败后等一帧（`setTimeout(0)`）重试一次，最多写 2 次；
+- 二次失败不抛错、不回滚内存态，返回 `false` 并置 `lastPersistOk=false`、`pendingSave=true`；
+- 每次写入都写当前全量快照，所以「下次写入」天然会把未落盘的改动续上；局内进入时若 `pendingSave` 为真会再试一次；
+- 重试只重写同一份快照，不会重复执行发奖/计次逻辑。
+
+关键节点的失败提示（都不阻断继续玩）：
+
+| 节点 | 位置 | 表现 |
+| --- | --- | --- |
+| 通关奖励 | [ResultPage.ts](assets/scripts/pages/ResultPage.ts) 读 `lastResult.saveOk` | 奖励照常显示，底部提示「存档保存失败，奖励已保留，稍后自动重试」 |
+| 广告发奖 | [GamePage.ts](assets/scripts/pages/GamePage.ts)、[ResultPage.ts](assets/scripts/pages/ResultPage.ts) | 增益/复活立即生效，提示同上；复活回局内后由 GamePage 进局时补一次重试与提示 |
+| 商店购买 | [ShopPage.ts](assets/scripts/pages/ShopPage.ts) | 道具与金币照常变化，提示「已购买 X；存档保存失败，稍后自动重试」 |
+
+数值一致性核对（本轮确认，无改动）：商店「当前金币」与各道具「已拥有」都读 `ctx.saveData`，购买后重新 `render()`；结算页「当前金币」读 `ctx.saveData.coins`，`+N 金币` 来自 `finishLevel` 前后差值 `coinsEarned`（并据此区分首通/重玩），均为存档实时值，不是静态文案。
+
+按现状保留（与产品/测试确认）：结算页金币无逐枚到账动画、关卡选择仍为 5×8 固定网格、设置页无清缓存入口。
+
+新增单测 5 条（[persistence.test.ts](tests/persistence.test.ts) 4 条 + [r1-guards.test.ts](tests/r1-guards.test.ts) 1 条静态守卫）：首次抛错重试成功、连续两次抛错不崩、恢复后一次写入成功、重试不重复计次、GameContext 接线与三处提示文案。真机写入失败（存储配额满/切后台）本机无法复现，需在微信开发者工具或真机上打断点/模拟异常手验。
 
 ## R2 缺陷修复对照
 

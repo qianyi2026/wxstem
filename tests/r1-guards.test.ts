@@ -77,3 +77,21 @@ test('R2 D-16：广告/确认/隐私遮罩都调用 blockInput 拦截穿透', ()
   const kit = readFileSync(path.join(ROOT, 'assets/scripts/ui/UiKit.ts'), 'utf8');
   assert.ok(kit.includes('BlockInputEvents'), 'UiKit 应使用 BlockInputEvents');
 });
+
+test('R3：存档写入走 SavePersister，关键节点失败有非阻断提示', () => {
+  const ctx = readFileSync(path.join(ROOT, 'assets/scripts/app/GameContext.ts'), 'utf8');
+  assert.ok(ctx.includes('new SavePersister('), 'GameContext 应通过 SavePersister 写入存档');
+  assert.equal(/await this\.platform\.storage\.set\(/.test(ctx), false, '不应绕过 SavePersister 直接写盘');
+  assert.ok(ctx.includes('lastPersistOk') && ctx.includes('pendingSave'), '应暴露落盘状态供页面提示');
+  assert.ok(ctx.includes('saveOk'), '结算数据应带本次落盘结果');
+
+  const pages = [
+    'assets/scripts/pages/ShopPage.ts',
+    'assets/scripts/pages/ResultPage.ts',
+    'assets/scripts/pages/GamePage.ts',
+  ];
+  for (const file of pages) {
+    const source = readFileSync(path.join(ROOT, file), 'utf8');
+    assert.ok(source.includes('存档保存失败'), `${file} 缺少写入失败的非阻断提示`);
+  }
+});

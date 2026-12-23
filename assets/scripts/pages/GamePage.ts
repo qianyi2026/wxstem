@@ -74,6 +74,15 @@ export class GamePage extends Component {
     preloadMatchFx();
     const ctx = GameContext.instance;
 
+    // 上次落盘失败：进局前再试一次；仍失败只提示，不阻断开局（R3）
+    if (ctx.pendingSave) {
+      void ctx.persist().then((saved) => {
+        if (!saved) {
+          this.scheduleOnce(() => this.flash('存档保存失败，奖励已保留，稍后自动重试'), 0.5);
+        }
+      });
+    }
+
     if (ctx.resumeRequested && ctx.game && ctx.currentLevel) {
       ctx.resumeRequested = false;
       this.level = ctx.currentLevel;
@@ -512,7 +521,12 @@ export class GamePage extends Component {
         fallbackCost: cost,
         onWatched: () => {
           this.adMaskOpen = false;
-          ctx.recordAd(kind);
+          // 增益立即生效；落盘失败只提示不阻断，下次写入继续尝试（R3）
+          void ctx.recordAd(kind).then((saved) => {
+            if (!saved) {
+              this.scheduleOnce(() => this.flash('存档保存失败，奖励已保留，稍后自动重试'), 1.1);
+            }
+          });
           this.applyBoost(kind);
           this.flash(kind === 'boost_shuffle' ? '已洗牌' : '槽位 +3（本局有效）');
         },

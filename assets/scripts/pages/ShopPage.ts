@@ -94,7 +94,8 @@ export class ShopPage extends Component {
       this.flash(result.reason === 'not_enough_coins' ? `金币不足，还差 ${item.price - ctx.saveData.coins}` : result.reason === 'item_full' ? '该道具已达上限 99' : '商品不存在');
       return;
     }
-    await ctx.replaceSave(result.save);
+    // 购买结果先落内存再写盘；写盘失败不阻断、提示后下次写入继续尝试（R3）
+    const saved = await ctx.replaceSave(result.save);
     Feedback.play('match');
     Feedback.vibrate();
     ctx.analytics.track('shop_purchase', {
@@ -102,8 +103,9 @@ export class ShopPage extends Component {
       price: result.spent ?? item.price,
       coins: result.save.coins,
       owned: itemCount(result.save, item.item),
+      saveOk: saved,
     });
-    this.flash(`已购买 ${item.name}`);
+    this.flash(saved ? `已购买 ${item.name}` : `已购买 ${item.name}；存档保存失败，稍后自动重试`);
     this.render();
   }
 

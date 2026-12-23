@@ -43,6 +43,11 @@ export class ResultPage extends Component {
     this.content = makeNode(root, 'result-content', 720, 900, 0, 40);
     this.render();
 
+    // 通关奖励落盘失败：奖励已在内存，提示但不阻断（R3）
+    if (result.won && result.saveOk === false) {
+      this.toast('存档保存失败，奖励已保留，稍后自动重试');
+    }
+
     if (!result.won) {
       ctx.analytics.track('level_fail', { level: result.levelIndex, moves: result.moves });
     }
@@ -177,9 +182,11 @@ export class ResultPage extends Component {
       adUnitId: ctx.adUnitId('revive'),
       fallbackCost: cost,
       onWatched: () => {
-        ctx.recordAd('revive');
-        this.actionLock.release();
-        this.doRevive();
+        // 先落盘发奖再进局内；落盘失败不阻断，由 GamePage 进局时再试并提示（R3）
+        void ctx.recordAd('revive').then(() => {
+          this.actionLock.release();
+          this.doRevive();
+        });
       },
       fallback: {
         label: `花 ${cost} 金币复活`,

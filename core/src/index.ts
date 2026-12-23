@@ -111,6 +111,8 @@ export type { PurchaseResult, ShopItem, ShopRejectReason } from './meta/shop';
 
 export { BufferedAnalytics, MemoryAnalytics, NoopAnalytics } from './meta/analytics';
 export { ActionLock } from './meta/action-lock';
+export { SavePersister } from './meta/persistence';
+export type { PersistOptions, PersistOutcome, SaveWriter } from './meta/persistence';
 export { validateAdsConfig } from './meta/ads-config';
 export type { AdsConfigShape, AdsConfigValidation } from './meta/ads-config';
 export { failSlotHint, planAdOutcome, shouldConfirmLeave, starStates } from './meta/ui-policy';

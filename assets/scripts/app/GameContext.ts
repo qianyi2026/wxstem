@@ -10,6 +10,7 @@ import type { PlatformAdapter } from '../generated/platform/index';
 import {
   NoopAnalytics,
   SAVE_KEY,
+  SavePersister,
   StackGame,
   clearItemRewardCount,
   completeLevel,
@@ -36,6 +37,8 @@ export interface LevelResultData {
   readonly coinsEarned: number;
   readonly stars: number;
   readonly itemReward: number;
+  /** 该次结算是否已落盘；false 表示奖励只在内存，页面给非阻断提示（R3） */
+  readonly saveOk?: boolean;
 }
 
 /** 最低环境（见 docs/wechat-api-compat.md）：微信 8.0.0 / 基础库 2.1.0（低于阈值只禁用广告，游戏可玩） */
@@ -77,9 +80,17 @@ export class GameContext {
   runRevived = false;
   /** 本局是否使用过局内道具（撤回/洗牌/移出；广告增益不计） */
   runItemUsed = false;
+  /** 最近一次落盘是否成功；false 表示改动只在内存，下一次写入会继续尝试 */
+  lastPersistOk = true;
+  /** 是否存在未落盘的改动（仅状态标记，不阻断游戏） */
+  pendingSave = false;
 
-  private constructor() {
-    this.platform = createPlatform();
+  /** 存档写入器：失败重试一次（下一帧），二次失败不抛错（R3） */
+  private readonly persister: SavePersister;
+
+  constructor(platform: PlatformAdapter = createPlatform()) {
+    this.platform = platform;
+    this.persister = new SavePersister((save) => this.platform.storage.set(SAVE_KEY, save));
   }
 
   get today(): string {
@@ -115,9 +126,20 @@ export class GameContext {
     this.analytics.track('app_launch', { platform: this.platform.name });
   }
 
-  async persist(): Promise<void> {
-    await this.platform.storage.set(SAVE_KEY, this.saveData);
-    this.analytics.track('save_write', { level: this.saveData.unlockedLevel });
+  /**
+   * 存档落盘：失败重试一次（下一帧），二次失败只回落到内存态并返回 false。
+   * 不抛错、不回滚 saveData，下一次写入仍写全量快照，因此不会重复发奖。
+   */
+  async persist(): Promise<boolean> {
+    const outcome = await this.persister.persist(this.saveData);
+    this.lastPersistOk = outcome.ok;
+    this.pendingSave = !outcome.ok;
+    this.analytics.track('save_write', {
+      level: this.saveData.unlockedLevel,
+      ok: outcome.ok,
+      attempts: outcome.attempts,
+    });
+    return outcome.ok;
   }
 
   /** 页面进入埋点：首版 Noop，不会上报 */
@@ -125,10 +147,10 @@ export class GameContext {
     this.analytics.track('page_enter', { page, ...props });
   }
 
-  /** 存档替换 + 落盘：商店、道具消耗、设置修改共用 */
-  async replaceSave(next: SaveDataV1): Promise<void> {
+  /** 存档替换 + 落盘：商店、道具消耗、设置修改共用；返回是否写入成功 */
+  async replaceSave(next: SaveDataV1): Promise<boolean> {
     this.saveData = next;
-    await this.persist();
+    return this.persist();
   }
 
   /** 开始新的一局（重试 / 下一关 / 首次进入都走这里） */
@@ -185,7 +207,7 @@ export class GameContext {
       today: this.today,
       starRating: stars,
     });
-    await this.persist();
+    const saveOk = await this.persist();
     const coinsEarned = this.saveData.coins - before;
     this.lastResult = {
       levelIndex,
@@ -195,12 +217,16 @@ export class GameContext {
       coinsEarned,
       stars,
       itemReward: clearItemRewardCount({ stars, levelIndex, firstClear }),
+      saveOk,
     };
     return coinsEarned;
   }
 
-  /** 记录一次广告使用（仅完整观看后调用），写入单局与每日计数 */
-  recordAd(kind: RewardPlacement): void {
+  /**
+   * 记录一次广告使用（仅完整观看后调用），写入单局与每日计数。
+   * 返回落盘结果；失败时奖励已在内存、下次写入继续尝试，不重复计次（R3）。
+   */
+  async recordAd(kind: RewardPlacement): Promise<boolean> {
     const recorded = recordAdUse(kind, this.runAds, this.dailyAds, this.today);
     this.runAds = recorded.run;
     this.saveData = {
@@ -209,8 +235,8 @@ export class GameContext {
       adDailyCount: recorded.daily.usedToday,
       adTotalUsed: this.saveData.adTotalUsed + 1,
     };
-    void this.persist();
     this.analytics.track('ad_result', { placement: kind, total: this.runAds.total });
+    return this.persist();
   }
 
   /** 标记本局使用过道具（影响星级条件 B；广告增益不调用） */
@@ -218,7 +244,10 @@ export class GameContext {
     this.runItemUsed = true;
   }
 
-  /** 金币降级消费：不足时返回 false，且不落盘 */
+  /**
+   * 金币降级消费：不足时返回 false，且不落盘。
+   * 落盘失败不回滚内存扣费（不阻断继续游戏），由 lastPersistOk 标记。
+   */
   async spendCoins(amount: number): Promise<boolean> {
     if (this.saveData.coins < amount) {
       return false;
@@ -227,6 +256,7 @@ export class GameContext {
     return true;
   }
 
+  /** 消耗一个库存道具；落盘失败同样保留内存结果 */
   async consumeItem(item: ItemKind): Promise<boolean> {
     const count = this.saveData.items[item];
     if (count <= 0) {
