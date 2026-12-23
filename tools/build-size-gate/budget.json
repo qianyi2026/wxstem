@@ -1,0 +1,6 @@
+{
+  "mainPackageBytes": 2621440,
+  "mainPackageNote": "M1 验收口径：空工程主包 <= 2.5MB（2.5 * 1024 * 1024 字节）",
+  "coldStartBudgetMs": 3000,
+  "coldStartNote": "真机冷启动 <= 3s 需在微信开发者工具 + 真机上实测，脚本不臆测"
+}

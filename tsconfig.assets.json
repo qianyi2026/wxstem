@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "erasableSyntaxOnly": false
+  },
+  "include": ["assets/scripts/**/*.ts", "types/**/*.d.ts"],
+  "exclude": ["node_modules", "build", "temp", "library"]
+}

@@ -1,0 +1,21 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# Cocos Creator 本地生成目录
+temp/
+library/
+local/
+build/
+profiles/
+.creator/
+
+# 由 tools/sync-shared.mjs 生成的镜像（源在 core/、platform/、configs/）
+assets/scripts/generated/
+assets/resources/configs/
+
+# 本地产物
+dist/
+coverage/
+*.log
+.DS_Store
