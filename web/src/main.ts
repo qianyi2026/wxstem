@@ -27,15 +27,20 @@ import {
   shouldConfirmLeave,
   starStates,
   starsForRun,
+  COLLECTION_ITEMS,
+  collectionStars,
+  collectionSummary,
+  collectionUnlockedCount,
+  recordCollectionRun,
   validateLevel,
 } from '../../core/src/index';
 import type { ItemKind, LevelConfig, RewardPlacement, RunAdUsage, SaveDataV1 } from '../../core/src/index';
 import { MockPlatform } from '../../platform/src/index';
 import type { RewardedStatus, StorageLike } from '../../platform/src/index';
 import { LEVELS } from './generated/levels';
-import { ABSTRACT_URLS, TRINKET_URLS } from './generated/assets';
+import { ABSTRACT_URLS, COLLECTION_LOCKED_URLS, TRINKET_URLS } from './generated/assets';
 
-type Screen = 'home' | 'levels' | 'game' | 'result' | 'shop' | 'settings';
+type Screen = 'home' | 'levels' | 'game' | 'result' | 'shop' | 'settings' | 'collection';
 type AdMode = RewardedStatus;
 type TileSkin = 'trinket' | 'abstract';
 
@@ -45,6 +50,10 @@ interface RunResult {
   readonly coins: number;
   readonly itemReward: number;
   readonly moves: number;
+  /** 本局首次解锁的图鉴编号（用于结算提示条） */
+  readonly newItems: readonly string[];
+  /** 结算后图鉴总解锁数（N/9） */
+  readonly collectionUnlocked: number;
 }
 
 interface AppState {
@@ -67,6 +76,8 @@ interface AppState {
   revealIds: string[];
   /** 本次刚入槽的方块，用于槽位落位反馈 */
   dropBlockId: string | null;
+  /** 设置页「清除全部数据」的二次确认态 */
+  pendingClear: boolean;
 }
 
 const MAX_LEVEL = 40;
@@ -110,6 +121,7 @@ const state: AppState = {
   simpleMotion: localStorage.getItem(SIMPLE_KEY) === '1',
   revealIds: [],
   dropBlockId: null,
+  pendingClear: false,
 };
 
 let saveFailedOnce = false;
@@ -288,6 +300,8 @@ function renderScreen(): HTMLElement {
       return renderShop();
     case 'settings':
       return renderSettings();
+    case 'collection':
+      return renderCollection();
     default:
       return renderHome();
   }
@@ -323,6 +337,7 @@ function renderHome(): HTMLElement {
       el('button', { class: 'btn', text: `继续第 ${locked} 关`, onclick: () => startLevel(locked) }),
       el('button', { class: 'btn ghost', text: '选择关卡', onclick: () => go('levels') }),
       el('button', { class: 'btn ghost', text: '金币商店', onclick: () => go('shop') }),
+      el('button', { class: 'btn ghost', text: '图鉴', onclick: () => go('collection') }),
       el('button', { class: 'btn ghost', text: '设置', onclick: () => go('settings') }),
     ]),
     el('div', { class: 'footnote', text: `广告模拟：${AD_MODE_TEXT[state.adMode]}（设置页可切换）` }),
@@ -460,6 +475,25 @@ function toolButton(name: string, kind: ItemKind, onClick: () => void): HTMLElem
   });
 }
 
+/** 结算页「本局新收集」提示条：无新收集时不渲染，不放按钮、不挂广告 */
+function collectionStrip(result: RunResult): HTMLElement {
+  const icons = result.newItems.slice(0, 2).map((id) =>
+    el('img', { class: 'strip-icon', src: TRINKET_URLS[Number(id) - 1], alt: '' }),
+  );
+  const allNames = result.newItems
+    .map((id) => COLLECTION_ITEMS.find((meta) => meta.id === id)?.name)
+    .filter((name): name is string => typeof name === 'string');
+  // 最多列 2 个名字，其余用「等」收口，避免窄屏换行
+  const names = `${allNames.slice(0, 2).join('、')}${allNames.length > 2 ? '等' : ''}`;
+  return el('div', { class: 'collect-strip' }, [
+    el('div', { class: 'strip-icons' }, icons),
+    el('div', { class: 'strip-text' }, [
+      el('div', { class: 'strip-title', text: `本局新收集 ${result.newItems.length} 件` }),
+      el('div', { class: 'strip-sub', text: `${names} · 图鉴 ${result.collectionUnlocked}/9` }),
+    ]),
+  ]);
+}
+
 function renderResult(): HTMLElement {
   const result = state.result;
   if (!result) {
@@ -494,6 +528,7 @@ function renderResult(): HTMLElement {
           ? el('div', { class: 'row' }, [el('span', { text: '额外道具' }), el('b', { text: `×${result.itemReward}` })])
           : null,
         el('div', { class: 'row' }, [el('span', { text: '当前金币' }), el('b', { text: String(state.save.coins) })]),
+        result.newItems.length > 0 ? collectionStrip(result) : null,
         el('div', { class: 'row' }, [
           el('span', { text: '已解锁' }),
           el('b', { text: `${state.save.unlockedLevel}/${MAX_LEVEL}` }),
@@ -586,6 +621,46 @@ function renderShop(): HTMLElement {
   ]);
 }
 
+function renderCollection(): HTMLElement {
+  const summary = collectionSummary(state.save.collection);
+  const cells = COLLECTION_ITEMS.map((meta, index) => {
+    const item = state.save.collection.items[meta.id];
+    const stars = item ? collectionStars(item.c) : 0;
+    if (!item) {
+      return el('div', { class: 'collect-cell locked' }, [
+        el('img', { class: 'silhouette', src: COLLECTION_LOCKED_URLS[index], alt: '' }),
+        el('span', { class: 'badge-q', text: '?' }),
+        el('div', { class: 'cname', text: '？？？' }),
+      ]);
+    }
+    return el('div', { class: 'collect-cell' }, [
+      el('img', { class: 'cicon', src: TRINKET_URLS[meta.pattern - 1], alt: meta.name }),
+      el('div', { class: 'cname', text: meta.name }),
+      el('div', { class: 'cdesc', text: meta.desc }),
+      el('div', { class: 'marks' }, [0, 1, 2].map((i) => el('span', { class: i < stars ? 'mark on' : 'mark' }, ['●']))),
+    ]);
+  });
+  const remaining = summary.remaining;
+  return el('div', { class: 'screen' }, [
+    topbar('杂货图鉴'),
+    el('div', { class: 'collect-hint', text: `已解锁 ${summary.unlocked}/9 · 收藏印 ${summary.totalStars}/27` }),
+    el('div', { class: 'collect-grid' }, cells),
+    el('div', { class: 'collect-progress' }, [
+      el('div', { class: 'bar' }, [el('div', { class: 'fill', style: { width: `${(summary.unlocked / 9) * 100}%` } })]),
+      el('div', {
+        class: 'progress-text',
+        text:
+          remaining > 0
+            ? `再收集 ${remaining} 件，解锁『杂货铺开张』`
+            : summary.totalStars < 27
+              ? '杂货铺已开张 · 继续收集收藏印'
+              : '杂货铺已开张 · 27 枚收藏印集齐',
+      }),
+    ]),
+    el('div', { class: 'footnote', text: '首次消除即解锁；累计 10 / 40 / 120 次点亮 3 枚收藏印' }),
+  ]);
+}
+
 function renderSettings(): HTMLElement {
   const sound = state.save.settings.sound;
   const vibrateOn = state.save.settings.vibrate;
@@ -646,18 +721,49 @@ function renderSettings(): HTMLElement {
       ]),
       el('button', {
         class: 'btn ghost sm',
-        text: '重置存档',
+        text: '清除全部数据',
+        onclick: () => {
+          state.pendingClear = true;
+          render();
+        },
+      }),
+    ]),
+    state.pendingClear ? clearConfirmBox() : null,
+    el('div', { class: 'footnote', text: '浏览器试玩版仅用于验收玩法，不含真实广告与微信能力' }),
+  ]);
+}
+
+/** 清档二次确认：写明会失去多少关进度与多少件收藏 */
+function clearConfirmBox(): HTMLElement {
+  const cleared = state.save.levelFirstClear.filter((value) => value === true).length;
+  const collectionCount = collectionUnlockedCount(state.save.collection);
+  return el('div', { class: 'danger-box' }, [
+    el('div', { class: 'danger-title', text: '清除全部数据？' }),
+    el('div', { class: 'danger-text', text: `将失去 ${cleared} 关进度与 ${collectionCount} 件收藏` }),
+    el('div', { class: 'danger-actions' }, [
+      el('button', {
+        class: 'btn danger',
+        text: '确认清除',
         onclick: () => {
           localStorage.removeItem(SAVE_KEY);
           state.save = createDefaultSave(todayKey());
           state.game = null;
           state.result = null;
-          toast('存档已重置');
+          state.pendingClear = false;
+          void persist();
+          toast('数据已清除');
           go('home');
         },
       }),
+      el('button', {
+        class: 'btn ghost',
+        text: '取消',
+        onclick: () => {
+          state.pendingClear = false;
+          render();
+        },
+      }),
     ]),
-    el('div', { class: 'footnote', text: '浏览器试玩版仅用于验收玩法，不含真实广告与微信能力' }),
   ]);
 }
 
@@ -981,12 +1087,21 @@ function finishWin(): void {
     today: todayKey(),
     starRating: stars,
   });
+  // 图鉴：按本局消除过的图案累加（星星由 c 实时算，不落库）
+  const collected = recordCollectionRun(
+    state.save.collection,
+    game.patternClearCounts,
+    Math.floor(Date.now() / 1000),
+  );
+  state.save = { ...state.save, collection: collected.collection };
   state.result = {
     won: true,
     stars,
     coins: state.save.coins - before,
     itemReward: clearItemRewardCount({ stars, levelIndex: state.levelIndex, firstClear }),
     moves: game.moves,
+    newItems: collected.unlockedIds,
+    collectionUnlocked: collectionSummary(collected.collection).unlocked,
   };
   void persist();
   beep(880, 0.12);

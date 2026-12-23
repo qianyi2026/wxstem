@@ -201,6 +201,42 @@
   body.simple .block.reveal, body.simple .slot.just-landed, body.simple .tray.danger .slot.empty,
   body.simple .screen.page-enter, body.simple .star-pop { animation: none !important; }
   body.simple .flyer, body.simple .particle, body.simple .float-text { display: none !important; }
+
+  /* ---------------- 杂货图鉴 ---------------- */
+  .collect-hint { text-align: center; color: var(--muted); font-size: 11px; margin: 2px 0 10px; }
+  .collect-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .collect-cell { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 14px;
+    min-height: 112px; padding: 10px 8px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    box-shadow: 0 4px 12px rgba(60, 90, 86, .05); }
+  .collect-cell.locked { background: #F3EDE2; }
+  .collect-cell .cicon { width: 44px; height: 44px; }
+  .collect-cell .silhouette { width: 40px; height: 40px; margin-top: 6px; opacity: .85; }
+  .collect-cell .badge-q { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%;
+    background: #E6DECD; color: #8C8375; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .collect-cell .cname { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .collect-cell .cdesc { font-size: 10px; line-height: 1.35; color: var(--muted); text-align: center; }
+  .collect-cell .marks { display: flex; gap: 3px; margin-top: auto; }
+  .collect-cell .mark { font-size: 9px; color: #DCD4C6; }
+  .collect-cell .mark.on { color: #E3A008; }
+  .collect-progress { margin-top: 14px; }
+  .collect-progress .bar { height: 8px; border-radius: 99px; background: #E8E2D6; overflow: hidden; }
+  .collect-progress .fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 260ms ease; }
+  .collect-progress .progress-text { margin-top: 6px; font-size: 11px; color: var(--muted); text-align: center; }
+
+  /* 结算页「本局新收集」提示条 */
+  .collect-strip { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; padding: 10px 12px;
+    background: #F1F8F6; border: 2px solid #CFE6E1; border-radius: 14px; }
+  .collect-strip .strip-icons { display: flex; gap: 6px; }
+  .collect-strip .strip-icon { width: 40px; height: 40px; }
+  .collect-strip .strip-title { font-size: 12px; font-weight: 700; color: #0F5F59; }
+  .collect-strip .strip-sub { font-size: 10px; color: #4C7A75; margin-top: 2px; }
+
+  /* 清档二次确认 */
+  .danger-box { margin-top: 10px; padding: 12px; border: 1px solid #E7B9B3; background: #FDF3F1; border-radius: 14px; }
+  .danger-box .danger-title { font-size: 12px; font-weight: 700; color: #B0433A; }
+  .danger-box .danger-text { font-size: 11px; color: #8A4A44; margin-top: 4px; line-height: 1.5; }
+  .danger-box .danger-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .btn.danger { background: #B0433A; color: #fff; }
 </style>
 </head>
 <body>

@@ -38,6 +38,7 @@ const readSvg = (dir, pattern) =>
 
 const abstractFiles = readSvg('web/assets/patterns', /^tile_gem\d+_.*\.svg$/);
 const trinketFiles = readSvg('web/assets/trinket', /^item_\d+_.*\.svg$/);
+const lockedFiles = readSvg('web/assets/collection/icons', /^locked_\d+_.*\.svg$/);
 
 const buildImports = (files, prefix) =>
   files.map((file, index) => `import ${prefix}${index + 1} from '../../../${file.dir}/${file.name}';`).join('\n');
@@ -45,9 +46,10 @@ const buildList = (files, prefix) => files.map((_, index) => `${prefix}${index +
 writeFileSync(
   path.join(genDir, 'assets.ts'),
   `// 由 tools/build-web.mjs 生成，勿手改\n` +
-    `${buildImports(abstractFiles, 'a')}\n${buildImports(trinketFiles, 't')}\n` +
+    `${buildImports(abstractFiles, 'a')}\n${buildImports(trinketFiles, 't')}\n${buildImports(lockedFiles, 'l')}\n` +
     `export const ABSTRACT_URLS: readonly string[] = [${buildList(abstractFiles, 'a')}];\n` +
-    `export const TRINKET_URLS: readonly string[] = [${buildList(trinketFiles, 't')}];\n`,
+    `export const TRINKET_URLS: readonly string[] = [${buildList(trinketFiles, 't')}];\n` +
+    `export const COLLECTION_LOCKED_URLS: readonly string[] = [${buildList(lockedFiles, 'l')}];\n`,
 );
 
 // 3) 打包
@@ -68,4 +70,4 @@ copyFileSync(path.join(root, 'web/index.html'), path.join(outDir, 'index.html'))
 copyFileSync(path.join(root, 'web/README.md'), path.join(outDir, 'README.md'));
 
 const bytes = Object.values(result.metafile.outputs)[0]?.bytes ?? 0;
-console.log(`[web] levels=${levelFiles.length} abstract=${abstractFiles.length} trinket=${trinketFiles.length} app.js=${(bytes / 1024).toFixed(1)}KB -> web/dist`);
+console.log(`[web] levels=${levelFiles.length} abstract=${abstractFiles.length} trinket=${trinketFiles.length} locked=${lockedFiles.length} app.js=${(bytes / 1024).toFixed(1)}KB -> web/dist`);
