@@ -29,15 +29,25 @@ writeFileSync(
   `// 由 tools/build-web.mjs 生成，勿手改\n${levelImports}\nexport const LEVELS = [${levelList}];\n`,
 );
 
-// 2) 图案 SVG（1..9）
-const svgFiles = readdirSync(path.join(root, 'web/assets/patterns'))
-  .filter((name) => /^tile_gem\d+_.*\.svg$/.test(name))
-  .sort();
-const svgImports = svgFiles.map((name, index) => `import p${index + 1} from '../../../web/assets/patterns/${name}';`).join('\n');
-const svgList = svgFiles.map((_, index) => `p${index + 1}`).join(', ');
+// 2) 图案 SVG：抽象几何（patterns）与拟物小物（trinket）各一套
+const readSvg = (dir, pattern) =>
+  readdirSync(path.join(root, dir))
+    .filter((name) => pattern.test(name))
+    .sort()
+    .map((name) => ({ name, dir }));
+
+const abstractFiles = readSvg('web/assets/patterns', /^tile_gem\d+_.*\.svg$/);
+const trinketFiles = readSvg('web/assets/trinket', /^item_\d+_.*\.svg$/);
+
+const buildImports = (files, prefix) =>
+  files.map((file, index) => `import ${prefix}${index + 1} from '../../../${file.dir}/${file.name}';`).join('\n');
+const buildList = (files, prefix) => files.map((_, index) => `${prefix}${index + 1}`).join(', ');
 writeFileSync(
   path.join(genDir, 'assets.ts'),
-  `// 由 tools/build-web.mjs 生成，勿手改\n${svgImports}\nexport const PATTERN_URLS: readonly string[] = [${svgList}];\n`,
+  `// 由 tools/build-web.mjs 生成，勿手改\n` +
+    `${buildImports(abstractFiles, 'a')}\n${buildImports(trinketFiles, 't')}\n` +
+    `export const ABSTRACT_URLS: readonly string[] = [${buildList(abstractFiles, 'a')}];\n` +
+    `export const TRINKET_URLS: readonly string[] = [${buildList(trinketFiles, 't')}];\n`,
 );
 
 // 3) 打包
@@ -58,4 +68,4 @@ copyFileSync(path.join(root, 'web/index.html'), path.join(outDir, 'index.html'))
 copyFileSync(path.join(root, 'web/README.md'), path.join(outDir, 'README.md'));
 
 const bytes = Object.values(result.metafile.outputs)[0]?.bytes ?? 0;
-console.log(`[web] levels=${levelFiles.length} patterns=${svgFiles.length} app.js=${(bytes / 1024).toFixed(1)}KB -> web/dist`);
+console.log(`[web] levels=${levelFiles.length} abstract=${abstractFiles.length} trinket=${trinketFiles.length} app.js=${(bytes / 1024).toFixed(1)}KB -> web/dist`);

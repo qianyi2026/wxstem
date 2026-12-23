@@ -33,10 +33,11 @@ import type { ItemKind, LevelConfig, RewardPlacement, RunAdUsage, SaveDataV1 } f
 import { MockPlatform } from '../../platform/src/index';
 import type { RewardedStatus, StorageLike } from '../../platform/src/index';
 import { LEVELS } from './generated/levels';
-import { PATTERN_URLS } from './generated/assets';
+import { ABSTRACT_URLS, TRINKET_URLS } from './generated/assets';
 
 type Screen = 'home' | 'levels' | 'game' | 'result' | 'shop' | 'settings';
 type AdMode = RewardedStatus;
+type TileSkin = 'trinket' | 'abstract';
 
 interface RunResult {
   readonly won: boolean;
@@ -57,6 +58,8 @@ interface AppState {
   runItemUsed: boolean;
   result: RunResult | null;
   adMode: AdMode;
+  /** 图案皮肤：拟物「口袋杂货」（默认）/ 抽象几何（降级备份） */
+  tileSkin: TileSkin;
   busy: boolean;
   /** 简化动效（设置开关；与 prefers-reduced-motion 取或） */
   simpleMotion: boolean;
@@ -69,6 +72,7 @@ interface AppState {
 const MAX_LEVEL = 40;
 const AD_MODE_KEY = 'demo_web_ad_mode';
 const SIMPLE_KEY = 'demo_web_simple';
+const SKIN_KEY = 'demo_web_skin';
 const AD_MODE_TEXT: Record<AdMode, string> = {
   watched: '必看成功',
   closed: '中途关闭',
@@ -101,6 +105,7 @@ const state: AppState = {
   runItemUsed: false,
   result: null,
   adMode: readAdMode(),
+  tileSkin: readSkin(),
   busy: false,
   simpleMotion: localStorage.getItem(SIMPLE_KEY) === '1',
   revealIds: [],
@@ -159,6 +164,16 @@ function todayKey(): string {
 function readAdMode(): AdMode {
   const saved = localStorage.getItem(AD_MODE_KEY);
   return saved === 'closed' || saved === 'unavailable' || saved === 'watched' ? saved : 'watched';
+}
+
+function readSkin(): TileSkin {
+  return localStorage.getItem(SKIN_KEY) === 'abstract' ? 'abstract' : 'trinket';
+}
+
+/** 图案 1..9 → 当前皮肤下的 SVG（两套槽位一一对应） */
+function patternUrl(pattern: number): string {
+  const table = state.tileSkin === 'abstract' ? ABSTRACT_URLS : TRINKET_URLS;
+  return table[(pattern - 1) % table.length];
 }
 
 function delay(ms: number): Promise<void> {
@@ -295,9 +310,9 @@ function renderHome(): HTMLElement {
   const locked = state.save.unlockedLevel;
   return el('div', { class: 'screen' }, [
     el('div', { class: 'hero' }, [
-      el('div', { class: 'logo' }, [el('img', { src: PATTERN_URLS[0], alt: 'logo' })]),
+      el('div', { class: 'logo' }, [el('img', { src: patternUrl(2), alt: 'logo' })]),
       el('div', { class: 'title', text: '叠宝石' }),
-      el('div', { class: 'subtitle', text: '浏览器试玩版 · 逻辑与 Cocos 版共用 core' }),
+      el('div', { class: 'subtitle', text: '叠起你的小收藏' }),
     ]),
     el('div', { class: 'coinbar', style: { justifyContent: 'center', marginTop: '18px' } }, [
       el('span', { class: 'dot' }),
@@ -374,10 +389,11 @@ function renderGame(): HTMLElement {
           {
             class: `block${clickable ? '' : ' blocked'}${isRevealed ? ' reveal' : ''}`,
             'data-id': block.id,
+            'data-pattern': String(block.pattern),
             style,
             onclick: clickable ? () => void clickBlock(block.id) : undefined,
           },
-          [el('img', { src: PATTERN_URLS[block.pattern - 1], alt: '' })],
+          [el('img', { src: patternUrl(block.pattern), alt: '' })],
         ),
       );
     }
@@ -395,7 +411,7 @@ function renderGame(): HTMLElement {
           class: `slot${slot ? '' : ' empty'}${justLanded ? ' just-landed' : ''}`,
           ...(slot ? { 'data-slot': slot.blockId } : {}),
         },
-        slot ? [el('img', { src: PATTERN_URLS[slot.pattern - 1], alt: '' })] : [],
+        slot ? [el('img', { src: patternUrl(slot.pattern), alt: '' })] : [],
       ),
     );
   }
@@ -463,7 +479,7 @@ function renderResult(): HTMLElement {
               'span',
               {
                 class: `${on ? '' : 'off'}${on && !motionSimplified() ? ' star-pop' : ''}`,
-                style: motionSimplified() ? {} : { animationDelay: `${index * 110}ms` },
+                style: motionSimplified() ? {} : { animationDelay: `${index * 120}ms` },
               },
               [on ? '★' : '☆'],
             ),
@@ -585,6 +601,23 @@ function renderSettings(): HTMLElement {
     ]),
     el('div', { class: 'setting' }, [
       el('div', {}, [
+        el('div', { class: 'name', text: '图案皮肤' }),
+        el('div', { class: 'hint', text: '口袋杂货（拟物，默认）/ 抽象几何（降级备份）' }),
+      ]),
+      el(
+        'select',
+        {
+          class: 'mode',
+          onchange: (event: Event) => setSkin((event.target as HTMLSelectElement).value as TileSkin),
+        },
+        [
+          el('option', { value: 'trinket', selected: state.tileSkin === 'trinket' ? 'selected' : undefined }, ['口袋杂货']),
+          el('option', { value: 'abstract', selected: state.tileSkin === 'abstract' ? 'selected' : undefined }, ['抽象几何']),
+        ],
+      ),
+    ]),
+    el('div', { class: 'setting' }, [
+      el('div', {}, [
         el('div', { class: 'name', text: '简化动效' }),
         el('div', { class: 'hint', text: '关闭飞行/粒子/转场，低端机更稳（系统减少动效时自动开启）' }),
       ]),
@@ -673,7 +706,7 @@ async function clickBlock(blockId: string): Promise<void> {
   state.busy = true;
   if (animate) {
     node?.classList.add('pressed');
-    await delay(80);
+    await delay(90);
   }
 
   const result = game.click(blockId);
@@ -699,83 +732,187 @@ async function clickBlock(blockId: string): Promise<void> {
       revealed.push(block.id);
     }
   }
-  state.revealIds = revealed;
-  state.dropBlockId = blockId;
-  render();
 
-  const slotNode = game.tray.some((slot) => slot.blockId === blockId)
-    ? document.querySelector<HTMLElement>(`.slot[data-slot="${blockId}"]`)
-    : null;
   const trayRect = document.querySelector<HTMLElement>('.tray')?.getBoundingClientRect() ?? null;
-  const targetRect =
-    slotNode?.getBoundingClientRect() ??
-    (trayRect
-      ? new DOMRect(trayRect.left + trayRect.width / 2 - 14, trayRect.top + trayRect.height / 2 - 14, 28, 28)
-      : null);
-  if (animate && sourceRect && targetRect) {
-    flyToTray(sourceRect, targetRect, pattern);
-  }
-  if (animate && matchCount > 0) {
-    const burstRects = [...matchedIds]
-      .map((id) => slotRects.get(id))
-      .filter((rect): rect is DOMRect => rect !== undefined);
-    setTimeout(() => burst(burstRects, game.combo, matchCount), 190);
+  const trayCenter = trayRect
+    ? new DOMRect(trayRect.left + trayRect.width / 2 - 17, trayRect.top + trayRect.height / 2 - 17, 34, 34)
+    : null;
+  const combo = game.combo;
+  const matchedRects = [...matchedIds]
+    .map((id) => slotRects.get(id))
+    .filter((rect): rect is DOMRect => rect !== undefined);
+
+  if (matchCount > 0) {
+    // 先飞向槽位，再做「80ms 停顿 → 60ms 闪白 → 260ms 错峰弹出」，最后统一重绘
+    if (node) {
+      node.style.visibility = 'hidden';
+    }
+    if (animate && sourceRect) {
+      await animateFlight(sourceRect, trayCenter ?? sourceRect, pattern);
+    }
+    const matchedSlots = [...matchedIds]
+      .map((id) => document.querySelector<HTMLElement>(`.slot[data-slot="${id}"]`))
+      .filter((slot): slot is HTMLElement => slot !== null);
+    if (animate && matchedSlots.length > 0) {
+      await playMatchAnimation(matchedSlots);
+    }
+    state.revealIds = revealed;
+    state.dropBlockId = null;
+    render();
+    if (animate) {
+      burst(matchedRects, combo, matchCount);
+      applyComboFeedback(combo, pattern);
+    }
+  } else {
+    state.revealIds = revealed;
+    state.dropBlockId = blockId;
+    render();
+    flipTray(slotRects);
+    const slotNode = game.tray.some((slot) => slot.blockId === blockId)
+      ? document.querySelector<HTMLElement>(`.slot[data-slot="${blockId}"]`)
+      : null;
+    const targetRect = slotNode?.getBoundingClientRect() ?? trayCenter;
+    if (animate && sourceRect && targetRect) {
+      await animateFlight(sourceRect, targetRect, pattern);
+    }
   }
 
   beep(matchCount > 0 ? 780 : 520, matchCount > 0 ? 0.09 : 0.06);
   vibrate();
 
-  const waitAfter = animate ? (matchCount > 0 ? 250 : 130) : 0;
-  await delay(waitAfter);
   state.busy = false;
   if (game.status === 'won') {
-    await delay(animate ? 260 : 0);
+    await delay(animate ? 220 : 0);
     finishWin();
     return;
   }
   if (game.status === 'lost') {
-    await delay(animate ? 140 : 0);
+    await delay(animate ? 120 : 0);
     finishLose();
   }
 }
 
-/** 方块沿曲线飞向槽位：用 transform 过渡 + 两层拖尾，不触发布局 */
-function flyToTray(from: DOMRect, to: DOMRect, pattern: number): void {
-  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
-  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-  const scale = Math.max(0.3, Math.min(1, to.width / from.width));
-  const layers: Array<{ opacity: number; delay: number; rotate: number; shrink: number }> = [
-    { opacity: 0.95, delay: 0, rotate: 8, shrink: 1 },
-    { opacity: 0.32, delay: 28, rotate: 14, shrink: 0.92 },
-    { opacity: 0.18, delay: 56, rotate: 20, shrink: 0.84 },
-  ];
-  for (const layer of layers) {
-    const ghost = el('img', {
-      class: 'flyer',
-      src: PATTERN_URLS[pattern - 1],
-      alt: '',
-      style: {
-        left: `${from.left}px`,
-        top: `${from.top}px`,
-        width: `${from.width}px`,
-        height: `${from.height}px`,
-        opacity: String(layer.opacity),
-        transitionDelay: `${layer.delay}ms`,
-      },
-    });
-    document.body.append(ghost);
+/**
+ * 飞行动画：按下抬起后 40ms 目标点延迟 + 逐帧 lerp 0.35，
+ * 末段 4px 过冲回正，总时长约 180ms；全程只改 transform。
+ */
+function animateFlight(from: DOMRect, to: DOMRect, pattern: number): Promise<void> {
+  const startX = from.left + from.width / 2;
+  const startY = from.top + from.height / 2;
+  const endX = to.left + to.width / 2;
+  const endY = to.top + to.height / 2;
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const length = Math.max(1, Math.hypot(dx, dy));
+  const dirX = dx / length;
+  const dirY = dy / length;
+  const start = performance.now();
+  const ghost = el('img', {
+    class: 'flyer',
+    src: patternUrl(pattern),
+    alt: '',
+    style: {
+      left: `${from.left}px`,
+      top: `${from.top}px`,
+      width: `${from.width}px`,
+      height: `${from.height}px`,
+      opacity: '0.96',
+      transition: 'none',
+      transform: 'scale(1.08)',
+    },
+  });
+  document.body.append(ghost);
+  let currentX = startX;
+  let currentY = startY;
+  return new Promise((resolve) => {
+    const tick = (now: number): void => {
+      const elapsed = now - start;
+      const targetVisible = elapsed >= 40; // 目标点延迟 40ms
+      const targetX = targetVisible ? endX : startX;
+      const targetY = targetVisible ? endY : startY;
+      currentX += (targetX - currentX) * 0.35;
+      currentY += (targetY - currentY) * 0.35;
+      const progress = Math.min(1, elapsed / 180);
+      const overshoot = elapsed > 140 ? Math.sin(((elapsed - 140) / 80) * Math.PI) * 4 : 0;
+      ghost.style.transform =
+        `translate(${currentX - startX + dirX * overshoot}px, ${currentY - startY + dirY * overshoot}px) ` +
+        `scale(${1.08 - progress * 0.28}) rotate(${8 - progress * 8}deg)`;
+      if (elapsed < 230) {
+        requestAnimationFrame(tick);
+      } else {
+        ghost.remove();
+        resolve();
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** 三消前的「吸住」与错峰弹出：80ms 停顿 → 60ms 闪白 → 260ms 弹出（错峰 30ms） */
+async function playMatchAnimation(slots: HTMLElement[]): Promise<void> {
+  for (const slot of slots) {
+    slot.classList.add('match-hold');
+  }
+  await delay(80);
+  for (const slot of slots) {
+    slot.classList.add('flash');
+  }
+  await delay(60);
+  slots.forEach((slot, index) => {
+    slot.classList.remove('match-hold');
+    slot.style.setProperty('--stagger', `${index * 30}ms`);
+    slot.classList.add('match-pop');
+  });
+  await delay(260 + slots.length * 30);
+}
+
+/** 槽内让位：FLIP，按旧位置偏移后用 140ms/错峰 20ms 归位 */
+function flipTray(oldRects: Map<string, DOMRect>): void {
+  const slots = Array.from(document.querySelectorAll<HTMLElement>('.slot[data-slot]'));
+  slots.forEach((slot, index) => {
+    const id = slot.dataset.slot as string;
+    const previous = oldRects.get(id);
+    if (!previous || slot.classList.contains('just-landed')) {
+      return;
+    }
+    const next = slot.getBoundingClientRect();
+    const delta = previous.left - next.left;
+    if (Math.abs(delta) < 1) {
+      return;
+    }
+    slot.style.transition = 'none';
+    slot.style.transform = `translateX(${delta}px)`;
     requestAnimationFrame(() => {
-      ghost.style.transform = `translate(${dx}px, ${dy}px) scale(${scale * layer.shrink}) rotate(${layer.rotate}deg)`;
-      ghost.style.opacity = '0';
+      slot.style.transition = `transform 140ms cubic-bezier(.2,.8,.2,1) ${index * 20}ms`;
+      slot.style.transform = 'translateX(0)';
     });
-    setTimeout(() => ghost.remove(), 320 + layer.delay);
+  });
+}
+
+/** 连击递进：屏幕 zoom + 第 4 连起同图案微弹 */
+function applyComboFeedback(combo: number, pattern: number): void {
+  if (combo < 2) {
+    return;
+  }
+  const app = document.getElementById('app');
+  const level = Math.min(4, combo);
+  app?.classList.add(`zoom-${level}`);
+  setTimeout(() => app?.classList.remove('zoom-2', 'zoom-3', 'zoom-4'), 220);
+  if (combo >= 4) {
+    const same = Array.from(document.querySelectorAll<HTMLElement>(`.block[data-pattern="${pattern}"]:not(.blocked)`));
+    same.forEach((block, index) => {
+      block.style.setProperty('--stagger', `${index * 12}ms`);
+      block.classList.add('micro');
+      setTimeout(() => block.classList.remove('micro'), 520 + index * 12);
+    });
   }
 }
 
 /** 三消反馈：粒子环形扩散 + 浮字，连击越高越亮越多 */
 function burst(rects: DOMRect[], combo: number, matchCount: number): void {
   const strength = Math.min(3, Math.max(1, combo));
-  const count = 8 + strength * 4 + (matchCount - 1) * 3;
+  // 连击粒子数按阿乐规格：12 / 16 / 22 / 24（封顶）
+  const count = combo >= 4 ? 24 : combo === 3 ? 22 : combo === 2 ? 16 : 12;
   const colors = ['#E3A008', '#178E85', '#F2C14E', '#FFFFFF'];
   const center = rects.reduce(
     (acc, rect) => ({ x: acc.x + rect.left + rect.width / 2, y: acc.y + rect.top + rect.height / 2 }),
@@ -802,6 +939,12 @@ function burst(rects: DOMRect[], combo: number, matchCount: number): void {
     document.body.append(particle);
     setTimeout(() => particle.remove(), 640);
   }
+  const ring = el('div', {
+    class: 'ring',
+    style: { left: `${cx - 120}px`, top: `${cy - 120}px`, width: '240px', height: '240px' },
+  });
+  document.body.append(ring);
+  setTimeout(() => ring.remove(), 360);
   const label = combo >= 2 ? `连击 ×${combo}` : matchCount > 1 ? `连消 ×${matchCount}` : '消除 +1';
   const float = el('div', {
     class: 'float-text',
@@ -1050,6 +1193,13 @@ function toggleSimpleMotion(): void {
   render();
 }
 
+function setSkin(skin: TileSkin): void {
+  state.tileSkin = skin;
+  localStorage.setItem(SKIN_KEY, skin);
+  toast(skin === 'trinket' ? '皮肤：口袋杂货' : '皮肤：抽象几何');
+  render();
+}
+
 // ---------------- 广告模拟与确认弹层 ----------------
 
 function overlay(content: HTMLElement): HTMLElement {
@@ -1249,6 +1399,12 @@ function boot(): void {
     state.save = createDefaultSave(todayKey());
   }
   window.addEventListener('resize', fitScreen);
+  // 自动化验收用只读探针（不影响玩法）
+  (window as unknown as { __demo: unknown }).__demo = {
+    busy: () => state.busy,
+    screen: () => state.screen,
+    skin: () => state.tileSkin,
+  };
   applyMotionPref();
   const motionMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   motionMedia?.addEventListener?.('change', () => {
